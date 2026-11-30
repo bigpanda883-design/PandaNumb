@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FiChevronLeft,
   FiSearch,
   FiCheck,
   FiLoader,
   FiAlertCircle,
-  FiPlus,
+  FiArrowRight,
   FiRefreshCw,
+  FiZap,
+  FiMessageSquare,
+  FiCopy,
 } from "react-icons/fi";
 import { FaShieldHalved } from "react-icons/fa6";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useMatch, useNavigate } from "react-router-dom";
 import { pushNotification } from "../notifications/notificationStore";
 import { setBalance } from "../wallet/walletStore";
 import { addTransaction, TRANSACTION_TYPES } from "../wallet/transactionStore";
@@ -87,8 +90,55 @@ function getProviderStockCount(stock, serviceId) {
  */
 const VISIBLE_SERVICE_LIMIT = 24;
 
+/** Services a dashboard card links to; each one has its own /buy/<id> URL. */
+const FEATURED_SERVICES = ["whatsapp", "telegram", "instagram", "facebook"];
+
+/** ₦1,234 (no decimals - prices are whole naira). */
+const naira = (value) => `₦${Number(value || 0).toLocaleString("en-NG")}`;
+
+/** ₦1,234.00 for money amounts (wallet balance, shortfall). */
+const money = (value) =>
+  new Intl.NumberFormat("en-NG", {
+    style: "currency",
+    currency: "NGN",
+    minimumFractionDigits: 2,
+  }).format(Number(value) || 0);
+
+/**
+ * Spread one service's stock (optionally inside one country) over every service
+ * row, so the country list can show a real number without a request per card.
+ */
+function buildStockIndex(catalogue, serviceId) {
+  if (!serviceId) return null;
+  const stocks = catalogue?.stocks;
+  if (!stocks || typeof stocks !== "object") return null;
+  const prefix = `${serviceId.toLowerCase()}_`;
+  const index = new Map();
+  let anyData = false;
+  Object.entries(stocks).forEach(([iso, stock]) => {
+    if (!stock || typeof stock !== "object") return;
+    anyData = true;
+    let total = 0;
+    let matched = false;
+    for (const [key, value] of Object.entries(stock)) {
+      if (!key.toLowerCase().startsWith(prefix)) continue;
+      const count = Number(value);
+      if (!Number.isFinite(count) || count <= 0) continue;
+      total += count;
+      matched = true;
+    }
+    if (matched) index.set(iso, total);
+  });
+  return anyData ? index : null;
+}
+
 function Buy() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // /buy/whatsapp -> "whatsapp". The service lives in the URL, so refresh,
+  // sharing and the browser back button all keep the user on the right page.
+  const serviceMatch = useMatch("/buy/:serviceId");
+  const routeServiceId = (serviceMatch?.params?.serviceId || "").toLowerCase();
   const { animatedBalance } = useBalance();
 
   const {
@@ -99,6 +149,9 @@ function Buy() {
     retry: retryCatalogue,
   } = useCatalogue();
 
+  // Visual step follows the selection: 2 = picking a country, 3 = a country is
+  // chosen and the purchase panel is live. Keeping the heading and the progress
+  // bar in sync with what is on screen is what makes the flow readable.
   const [step, setStep] = useState(1);
   const [selectedAppService, setSelectedAppService] = useState(null);
   const [selectedCountry, setSelectedCountry] = useState(null);
@@ -106,6 +159,20 @@ function Buy() {
   const [searchQuery, setSearchQuery] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [purchaseError, setPurchaseError] = useState(null);
+  // The number the backend CONFIRMED for this purchase. Set only from the
+  // server's response - never optimistically - so a success screen can never
+  // appear for a purchase that did not happen.
+  const [purchasedNumber, setPurchasedNumber] = useState(null);
+  const [copiedNumber, setCopiedNumber] = useState(false);
+  // One idempotency key per purchase attempt. A double click, a retry after a
+  // network drop, or React StrictMode re-running an effect all send the SAME
+  // key, which is what makes the server charge once.
+  const idempotencyKeyRef = useRef(null);
+  // Synchronous guard: `isSubmitting` state only lands on the next render, so a
+  // second click in the same tick would otherwise slip through.
+  const inFlightRef = useRef(false);
+  const resultRef = useRef(null);
+  const panelRef = useRef(null);
   // Stock for the CURRENT selection. `providerStockKeyFetched` says which
   // country+service the value belongs to, so a stale answer for a previous
   // country can never be shown as this one's inventory.
@@ -193,11 +260,21 @@ function Buy() {
     // somewhere; services it blocked (no margin, no provider mapping) are
     // filtered out below instead of being offered at no price.
     const countryCounts = new Map();
+    // Cheapest selling price per service, taken from the same priced entries
+    // the country cards read - so a card's "from ₦x" matches the country list.
+    const lowestPrice = new Map();
     Object.values(catalogue.countries).forEach((country) => {
       const seen = new Set();
       Object.values(country.services || {}).forEach((entry) => {
         // A variant the backend priced as unprofitable is not availability.
-        if (entry.serviceId && !entry.blocked) seen.add(entry.serviceId);
+        if (!entry.serviceId || entry.blocked) return;
+        seen.add(entry.serviceId);
+        const price = Number(entry.price);
+        if (!Number.isFinite(price) || price <= 0) return;
+        const current = lowestPrice.get(entry.serviceId);
+        if (current === undefined || price < current) {
+          lowestPrice.set(entry.serviceId, price);
+        }
       });
       seen.forEach((id) => {
         countryCounts.set(id, (countryCounts.get(id) || 0) + 1);
@@ -216,7 +293,8 @@ function Buy() {
           ...getAppIdentity(id),
           countryCount: countryCounts.get(id) || 0,
           // The configured starting price, for the card subtitle.
-          fromPrice: sold?.price ?? meta.priceFrom ?? null,
+          fromPrice:
+            lowestPrice.get(id) ?? sold?.price ?? meta.priceFrom ?? null,
           tierLabel: meta.tierLabel || sold?.tierLabel || null,
         };
       })
@@ -241,6 +319,42 @@ function Buy() {
         );
       });
   }, [catalogue]);
+
+  // Deep link (/buy/whatsapp) and dashboard navigation: adopt the service from
+  // the URL. This is an effect rather than initial state because the catalogue
+  // (and therefore the service object) only exists once it has been fetched.
+  useEffect(() => {
+    if (!routeServiceId) {
+      // Back to the plain /buy URL (or the "change service" control): show the
+      // service picker again instead of leaving a stale selection behind.
+      setSelectedAppService(null);
+      setSelectedCountry(null);
+      setSelectedOffer(null);
+      setPurchasedNumber(null);
+      setStep(1);
+      return;
+    }
+    const match = catalogueServices.find(
+      (service) => service.id.toLowerCase() === routeServiceId,
+    );
+    if (!match) return; // catalogue still loading, or genuinely unsold
+    setSelectedAppService((current) =>
+      current?.id === match.id ? current : match,
+    );
+    setStep(2);
+  }, [routeServiceId, catalogueServices]);
+
+  // "Change service" resets the selection, then the user lands back on /buy.
+  // Pushing the plain URL (not replacing) keeps Back meaningful.
+  const handleChangeService = () => {
+    navigate("/buy");
+  };
+
+  // Picking a different service from the picker updates the URL so the page is
+  // shareable and Back returns to the picker, not out of the flow.
+  const handleSelectAppService = (service) => {
+    navigate(`/buy/${service.id.toLowerCase()}`);
+  };
 
   const countries = useMemo(() => {
     if (!catalogue || !selectedAppService) return allCountries;
@@ -268,6 +382,55 @@ function Buy() {
         (country.iso && country.iso.toLowerCase().includes(q)),
     );
   }, [countries, searchQuery]);
+
+  // Every country that sells this service, with the cheapest SETTLING price and
+  // the stock attached to that same variant - so a card's stock and its "from"
+  // price always describe the thing the user would actually buy.
+  const countryOptions = useMemo(() => {
+    const stockIndex = buildStockIndex(catalogue, selectedAppService?.id);
+    return filteredCountries
+      .map((country) => {
+        const countryData = catalogue?.countries?.[country.slug];
+        const entries = Object.values(countryData?.services || {}).filter(
+          (entry) =>
+            entry.serviceId === selectedAppService?.id &&
+            !entry.blocked &&
+            Number.isFinite(entry.price) &&
+            entry.price > 0,
+        );
+        if (entries.length === 0) return null;
+        const cheapest = entries.reduce((best, entry) =>
+          entry.price < best.price
+            ? entry
+            : entry.price === best.price && entry.count > best.count
+              ? entry
+              : best,
+        );
+        return {
+          ...country,
+          price: cheapest.price,
+          // Catalogue count is real but moves slowly; the provider index is the
+          // live figure. Prefer live, fall back to the priced catalogue count.
+          stock: stockIndex?.get(country.iso) ?? Number(cheapest.count) ?? 0,
+          variantId: cheapest.variantId,
+          tierCount: entries.length,
+          hasLiveStock: stockIndex ? stockIndex.has(country.iso) : null,
+        };
+      })
+      .filter(Boolean)
+      .sort(
+        (left, right) =>
+          // In-stock countries first, then cheapest - the two things that
+          // decide a purchase - then alphabetically.
+          Number(right.stock > 0) - Number(left.stock > 0) ||
+          left.price - right.price ||
+          left.name.localeCompare(right.name),
+      );
+  }, [filteredCountries, catalogue, selectedAppService]);
+
+  const inStockCountryCount = countryOptions.filter(
+    (country) => country.stock > 0,
+  ).length;
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
@@ -365,47 +528,80 @@ function Buy() {
       Object.keys(currentStock).length > 0 &&
       providerCount === null);
 
-  const handleBack = () => {
-    setPurchaseError(null);
-    setSearchQuery("");
-
-    if (step === 1) {
-      navigate("/dashboard");
-      return;
-    }
-
-    if (step === 2) {
-      setSelectedAppService(null);
-      setSelectedCountry(null);
-      setSelectedOffer(null);
-      setStep(1);
-      return;
-    }
-
-    if (step === 3) {
-      setSelectedCountry(null);
-      setSelectedOffer(null);
-      setStep(2);
-    }
-  };
-
-  const handleSelectAppService = (service) => {
-    setSelectedAppService(service);
-    setSelectedCountry(null);
-    setSelectedOffer(null);
-    setPurchaseError(null);
-    setSearchQuery("");
-    setProviderStockKeyFetched("");
-    setStep(2);
-  };
+  // The chosen country's own cheapest option is the default, so the user never
+  // has to click a second card before the purchase button means something.
+  const countryDefaultOffer = useMemo(() => {
+    if (!selectedCountry || serviceOptions.length === 0) return null;
+    const variantId = selectedCountry.variantId;
+    const match = variantId
+      ? serviceOptions.find((offer) => offer.variantId === variantId)
+      : null;
+    if (match) return match;
+    const byPrice = serviceOptions.find(
+      (offer) => Number(offer.sellingPrice) === Number(selectedCountry.price),
+    );
+    return byPrice || serviceOptions[0];
+  }, [selectedCountry, serviceOptions]);
 
   const handleSelectCountry = (country) => {
     setSelectedCountry(country);
     setSelectedOffer(null);
     setPurchaseError(null);
+    setPurchasedNumber(null);
     setProviderStockKeyFetched("");
-    setSearchQuery("");
+    // The country search is inline: keep what the user typed so the list does
+    // not jump back while they are comparing countries.
+    idempotencyKeyRef.current = null;
     setStep(3);
+  };
+
+  const handleDeselectCountry = () => {
+    setSelectedCountry(null);
+    setSelectedOffer(null);
+    setPurchaseError(null);
+    setPurchasedNumber(null);
+    setProviderStockKeyFetched("");
+    idempotencyKeyRef.current = null;
+    setStep(2);
+  };
+
+  useEffect(() => {
+    if (routeServiceId) setStep(selectedCountry ? 3 : 2);
+  }, [routeServiceId, selectedCountry]);
+
+  const handleBack = () => {
+    setPurchaseError(null);
+    setSearchQuery("");
+
+    if (resultRef.current) {
+      // Leaving the receipt: stay on the page, back to picking a country.
+      resultRef.current = null;
+      setPurchasedNumber(null);
+      return;
+    }
+
+    if (routeServiceId) {
+      // Back from a service page returns to the service picker (and pushes a
+      // history entry, so Back again goes to the dashboard as the browser
+      // expects).
+      handleChangeService();
+      return;
+    }
+
+    navigate("/dashboard");
+  };
+
+  const handleCopyNumber = async () => {
+    const value = purchasedNumber?.number;
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedNumber(true);
+      setTimeout(() => setCopiedNumber(false), 1600);
+    } catch {
+      // Clipboard can be blocked (insecure origin / permissions). The number is
+      // on screen and selectable, so this is not worth an error banner.
+    }
   };
 
   const handleOfferSelect = (offer) => {
