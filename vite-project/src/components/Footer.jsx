@@ -55,7 +55,7 @@ const Footer = () => {
                 </a>
               </li>
               <li>
-                <a href="mailto:Bigpanda883@gmail.com">Bigpanda883@gmail.com</a>
+                <a href="mailto:Pandanumbersms@gmail.com">Pandanumbersms@gmail.com</a>
               </li>
             </ul>
           </div>

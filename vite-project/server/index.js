@@ -131,6 +131,24 @@ import {
 } from "./neurapay.js";
 import { DEPOSIT_LIMITS } from "./depositLimits.js";
 import {
+  MarketplaceError,
+  addStock,
+  createProduct,
+  deleteProduct,
+  getProductForAdmin,
+  getPublicProduct,
+  listAllPurchasesForAdmin,
+  listCategories,
+  listProductsForAdmin,
+  listPublicProducts,
+  listPurchasesForProduct,
+  listPurchasesForUser,
+  purchaseProduct,
+  revealPurchaseAccess,
+  updateProduct,
+} from "./marketplace.js";
+import { assertMarketplaceKeysConfigured } from "./marketplaceSecrets.js";
+import {
   BLOCKED_SERVICES,
   getBlockedReason,
   getCardTiers,
@@ -167,6 +185,19 @@ const ADMIN_EMAILS = new Set(
     .filter(Boolean),
 );
 syncAllowlistedAdminRoles([...ADMIN_EMAILS]);
+
+// The marketplace encrypts buyers' access details. Outside development a
+// missing key would mean real credentials protected by a well-known key, so a
+// production process refuses to start rather than run insecurely.
+try {
+  assertMarketplaceKeysConfigured();
+} catch (error) {
+  console.error(`[marketplace] ${error?.message || error}`);
+  process.exitCode = 1;
+  if (String(process.env.NODE_ENV || "").toLowerCase() === "production") {
+    process.exit(1);
+  }
+}
 
 // Browser origins allowed to call this API with credentials. Vercel preview
 // deployments are allowed by suffix so a PR preview is not blocked either.
@@ -2495,6 +2526,286 @@ app.get("/api/admin/activity-logs", authMiddleware, adminMiddleware, (req, res) 
     actors: listActivityActors(),
   });
 });
+
+/* ---- Active Logs marketplace --------------------------------------------
+ *
+ * Digital products (WhatsApp accounts, Telegram accounts, ...) with REAL
+ * inventory. The admin defines what is sold; a purchase reserves one encrypted
+ * unit, debits the wallet atomically and records the order in one transaction.
+ * Access details are only ever returned to the buyer who owns them.
+ */
+
+/** Map a MarketplaceError (a business outcome) to the API's error shape. */
+function failMarketplace(res, error) {
+  if (error instanceof MarketplaceError) {
+    return fail(res, error.status, error.code, error.message);
+  }
+  console.error("[marketplace]", error?.message || error);
+  return fail(
+    res,
+    500,
+    "MARKETPLACE_ERROR",
+    "The marketplace could not complete this request.",
+  );
+}
+
+function readProductBody(req) {
+  const body = req.body || {};
+  return {
+    name: body.name,
+    category: body.category,
+    imageUrl: body.imageUrl,
+    description: body.description,
+    price: body.price,
+    status: body.status,
+    accessDetails: body.accessDetails,
+    stock: body.stock,
+  };
+}
+
+app.get("/api/marketplace/categories", (_req, res) => {
+  return res.json({ categories: listCategories() });
+});
+
+/** Public catalogue. No price hint from the browser: prices come from here. */
+app.get("/api/marketplace/products", (req, res) => {
+  return res.json(
+    listPublicProducts({
+      search: querySearch(req),
+      category: String(req.query.category || ""),
+      availability: String(req.query.availability || ""),
+    }),
+  );
+});
+
+app.get("/api/marketplace/products/:id", (req, res) => {
+  const result = getPublicProduct(String(req.params.id));
+  if (!result) {
+    return fail(res, 404, "NOT_FOUND", "That product is not available.");
+  }
+  return res.json(result);
+});
+
+/** Buy one unit with the wallet. The price is never taken from the request. */
+app.post("/api/marketplace/purchase", authMiddleware, (req, res) => {
+  const productId = String(req.body?.productId || "").trim();
+  if (!productId) {
+    return fail(res, 400, "INVALID_INPUT", "Choose a product to purchase.");
+  }
+  // One key per purchase attempt, from the browser. A double submit or a retry
+  // replays into the SAME purchase instead of charging a second time.
+  const headerKey = String(req.headers["idempotency-key"] || "").trim();
+  const bodyKey = String(req.body?.idempotencyKey || "").trim();
+  const idempotencyKey =
+    headerKey || bodyKey || crypto.randomUUID();
+
+  try {
+    const result = purchaseProduct({
+      userId: req.user.id,
+      productId,
+      idempotencyKey,
+    });
+    return res.status(result.replayed ? 200 : 201).json({
+      purchase: result.purchase,
+      balance: getUserById(req.user.id)?.walletBalance ?? undefined,
+      replayed: result.replayed,
+    });
+  } catch (error) {
+    return failMarketplace(res, error);
+  }
+});
+
+/** A buyer's own purchases. Never includes access details. */
+app.get("/api/marketplace/my-purchases", authMiddleware, (req, res) => {
+  const { limit, offset } = pagination(req, 100);
+  return res.json(listPurchasesForUser(req.user.id, { limit, offset }));
+});
+
+/** Access details for ONE owned purchase, decrypted server-side, on demand. */
+app.get(
+  "/api/marketplace/my-purchases/:id/access",
+  authMiddleware,
+  (req, res) => {
+    try {
+      return res.json(
+        revealPurchaseAccess({
+          userId: req.user.id,
+          purchaseId: String(req.params.id),
+        }),
+      );
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+/* ---- Admin: Active Logs management --------------------------------------- */
+
+app.get(
+  "/api/admin/marketplace/products",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit, offset } = pagination(req);
+    return res.json(
+      listProductsForAdmin({
+        search: querySearch(req),
+        category: String(req.query.category || ""),
+        status: String(req.query.status || ""),
+        limit,
+        offset,
+      }),
+    );
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/products/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const product = getProductForAdmin(String(req.params.id));
+    if (!product) {
+      return fail(res, 404, "NOT_FOUND", "That product no longer exists.");
+    }
+    return res.json({ product });
+  },
+);
+
+app.post(
+  "/api/admin/marketplace/products",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const product = createProduct({
+        actorId: req.user.id,
+        input: readProductBody(req),
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.product.create",
+        actionLabel: "Created marketplace product",
+        targetType: "marketplace_product",
+        targetId: product.id,
+        targetLabel: product.name,
+        detail: `${product.stock} unit(s) · ₦${product.price}`,
+      });
+      return res.status(201).json({ product });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.put(
+  "/api/admin/marketplace/products/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const product = updateProduct({
+        id: String(req.params.id),
+        actorId: req.user.id,
+        input: readProductBody(req),
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.product.update",
+        actionLabel: "Updated marketplace product",
+        targetType: "marketplace_product",
+        targetId: product.id,
+        targetLabel: product.name,
+      });
+      return res.json({ product });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.post(
+  "/api/admin/marketplace/products/:id/stock",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const product = addStock({
+        id: String(req.params.id),
+        accessDetails: String(req.body?.accessDetails || ""),
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.product.stock",
+        actionLabel: "Added marketplace stock",
+        targetType: "marketplace_product",
+        targetId: product.id,
+        targetLabel: product.name,
+        detail: `Stock is now ${product.stock}`,
+      });
+      return res.json({ product });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.delete(
+  "/api/admin/marketplace/products/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const result = deleteProduct({
+        id: String(req.params.id),
+        actorId: req.user.id,
+      });
+      recordAdminActivity(req, req.user, {
+        action: result.removed
+          ? "marketplace.product.delete"
+          : "marketplace.product.disable",
+        actionLabel: result.removed
+          ? "Deleted marketplace product"
+          : "Disabled marketplace product",
+        targetType: "marketplace_product",
+        targetId: String(req.params.id),
+        detail: result.message,
+      });
+      return res.json(result);
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/purchases",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit, offset } = pagination(req);
+    return res.json(
+      listAllPurchasesForAdmin({
+        search: querySearch(req),
+        limit,
+        offset,
+      }),
+    );
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/products/:id/purchases",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit, offset } = pagination(req, 25);
+    return res.json({
+      items: listPurchasesForProduct({
+        productId: String(req.params.id),
+        limit,
+        offset,
+      }),
+    });
+  },
+);
 
 /* ---- Settings: profile, preferences, security, privacy, system ---------- */
 

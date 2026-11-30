@@ -7,7 +7,7 @@
  * /admin/dashboard and owns exactly one stylesheet: AdminDashboard.css
  * (every selector is scoped to `.admin-dashboard-page`).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   FiActivity,
   FiBarChart2,
@@ -27,10 +27,122 @@ import {
   fetchAdminVirtualAccounts,
   fetchAdminWebhooks,
 } from "../../services/apiClient";
-import { formatDate, formatNaira } from "./format";
+import { formatDate, formatNaira, formatRelative } from "./format";
 // Shared admin shell + primitives, then the Overview page's own stylesheet.
 import "../../CSS/dashboard/admin/admin.css";
 import "../../CSS/dashboard/pages/AdminDashboard.css";
+
+/* ---------------------------------------------------------------- motion helpers */
+
+const prefersReducedMotion = () =>
+  typeof window !== "undefined" &&
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Eases a displayed number from 0 to `value` so KPI figures count up instead of
+ * snapping. Values already rendered once (after a Refresh) animate from the old
+ * number, so a data refresh reads as a change rather than a flash.
+ */
+function useCountUp(value, duration = 900) {
+  const target = Number(value) || 0;
+  const [display, setDisplay] = useState(() =>
+    prefersReducedMotion() ? target : 0,
+  );
+  const fromRef = useRef(0);
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setDisplay(target);
+      fromRef.current = target;
+      return undefined;
+    }
+    const from = fromRef.current;
+    const delta = target - from;
+    if (delta === 0) {
+      setDisplay(target);
+      return undefined;
+    }
+    let frame = 0;
+    const started = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - started) / duration);
+      // easeOutCubic - fast start, soft landing
+      const eased = 1 - Math.pow(1 - t, 3);
+      setDisplay(from + delta * eased);
+      if (t < 1) frame = requestAnimationFrame(step);
+      else fromRef.current = target;
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [target, duration]);
+
+  return display;
+}
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/**
+ * Last 7 days (today included) of CREDITED deposits, as bars for the chart.
+ * `bars` is empty while loading, which the chart renders as a skeleton.
+ */
+function buildDailySeries(deposits, count = 7) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const buckets = Array.from({ length: count }, (_, i) => {
+    const day = new Date(today);
+    day.setDate(today.getDate() - (count - 1 - i));
+    return {
+      key: day.toISOString().slice(0, 10),
+      label: WEEKDAYS[day.getDay()],
+      day: day.getDate(),
+      amount: 0,
+      count: 0,
+    };
+  });
+  const byKey = new Map(buckets.map((bucket) => [bucket.key, bucket]));
+  deposits.forEach((deposit) => {
+    const created = new Date(deposit.createdAt || 0);
+    if (Number.isNaN(created.getTime())) return;
+    const bucket = byKey.get(created.toISOString().slice(0, 10));
+    if (!bucket) return;
+    bucket.amount += Number(deposit.amount || 0);
+    bucket.count += 1;
+  });
+  const peak = Math.max(...buckets.map((bucket) => bucket.amount), 0);
+  return { buckets, peak: peak || 1, hasData: peak > 0 };
+}
+
+/** One bar of the Deposit Overview chart: grows from the baseline on mount. */
+function ChartBar({ bucket, peak, index, showAmount, format }) {
+  const [hovered, setHovered] = useState(false);
+  const ratio = bucket.amount / peak;
+  const height = bucket.amount === 0 ? 0 : Math.max(9, ratio * 100);
+  return (
+    <button
+      type="button"
+      className={`ov-bar${hovered ? " is-hovered" : ""}${
+        bucket.amount === 0 ? " is-empty" : ""
+      }`}
+      style={{ "--bar-index": index, "--bar-height": `${height}%` }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)}
+      onBlur={() => setHovered(false)}
+      aria-label={`${bucket.label} ${bucket.day}: ${
+        bucket.count
+      } deposits, ${format(bucket.amount)}`}
+    >
+      <span className="ov-bar-track">
+        <span className="ov-bar-fill" />
+        <span className="ov-bar-cap" />
+      </span>
+      <span className="ov-bar-tip" role="presentation">
+        <strong>{format(bucket.amount)}</strong>
+        <small>{showAmount}</small>
+      </span>
+    </button>
+  );
+}
 
 function StatusBadge({ value }) {
   const status = String(value || "Unknown").toUpperCase();
@@ -62,6 +174,9 @@ function AdminDashboard() {
   const [hasAccess, setHasAccess] = useState(null);
   const [lastUpdated, setLastUpdated] = useState(null);
 
+  const [fetchedAt, setFetchedAt] = useState(null);
+  const isFirstLoad = !fetchedAt;
+
   const load = useCallback(async () => {
     setIsLoading(true);
     setError("");
@@ -71,7 +186,7 @@ function AdminDashboard() {
       const [accountPage, depositPage, webhookPage, paymentSummary] =
         await Promise.all([
           fetchAdminVirtualAccounts({ limit: 25, offset: 0 }),
-          fetchAdminDeposits({ limit: 25, offset: 0 }),
+          fetchAdminDeposits({ limit: 100, offset: 0 }),
           fetchAdminWebhooks({ limit: 25, offset: 0 }),
           fetchAdminPaymentSummary(),
         ]);
@@ -88,6 +203,7 @@ function AdminDashboard() {
         ),
       });
       setLastUpdated(new Date());
+      setFetchedAt((previous) => previous ?? Date.now());
     } catch (loadError) {
       setHasAccess(loadError?.status === 403 ? false : null);
       setError(
@@ -112,8 +228,40 @@ function AdminDashboard() {
     0,
   );
 
+  const { buckets, peak, hasData } = buildDailySeries(deposits);
+  const peakLabel = buckets.reduce(
+    (best, bucket) => (bucket.amount > best.amount ? bucket : best),
+    buckets[0],
+  );
+  const weekTotal = buckets.reduce((sum, bucket) => sum + bucket.amount, 0);
+  const weekCount = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
+
+  // Animated figures for the KPI cards and the liabilities card.
+  const showTrend = fetchedAt !== null;
+  const usersCount = useCountUp(showTrend ? totals.users : 0);
+  const purchasesCount = useCountUp(showTrend ? totals.accounts : 0);
+  const depositsCount = useCountUp(
+    showTrend ? (summary?.deposits?.creditedTotal ?? creditedTotal) : 0,
+  );
+  const webhooksCount = useCountUp(showTrend ? totals.webhooks : 0);
+  const liabilitiesCount = useCountUp(
+    showTrend ? (summary?.wallets?.liabilities ?? creditedTotal) : 0,
+  );
+
+  // Live activity ticker: the rows keep moving on their own so the Overview
+  // feels alive. CSS owns the cadence (see the `.ov-ticker` rules) and pauses
+  // automatically on hover, focus and reduced-motion. Each track renders twice
+  // so the loop is seamless; row numbers are decorative, hence aria-hidden.
+  const tickerRef = useRef(null);
+  useLayoutEffect(() => {
+    const track = tickerRef.current?.querySelector(".ov-ticker-track");
+    if (track) track.style.setProperty("--ov-ticker-count", deposits.length);
+  }, [deposits]);
+
+  const skeleton = isFirstLoad && isLoading;
+
   return (
-    <div className="admin-dashboard-page">
+    <div className={`admin-dashboard-page${skeleton ? " is-loading" : ""}`}>
       {error && (
         <div className="admin-dashboard-alert" role="alert">
           <FiShield aria-hidden="true" />
@@ -141,55 +289,86 @@ function AdminDashboard() {
       ) : (
         <>
           <section className="admin-hero-banner">
-            <div>
+            <div className="admin-hero-copy">
               <span>
                 <FiTrendingUp aria-hidden="true" /> Admin Dashboard
               </span>
-              <h1>Welcome back, Admin!</h1>
+              <h1>
+                Welcome back, Admin<span className="ov-hero-dot">!</span>
+              </h1>
               <p>Here&apos;s what&apos;s happening with Panda Number today.</p>
+              <div className="ov-hero-meta">
+                <span>
+                  <i className="ov-hero-pulse" aria-hidden="true" />
+                  {usersCount > 0
+                    ? `${Math.round(usersCount).toLocaleString("en-NG")} live accounts`
+                    : "Syncing live data"}
+                </span>
+                <span>Updated {formatRelative(lastUpdated)}</span>
+              </div>
             </div>
             <button type="button" onClick={load} disabled={isLoading}>
-              <FiRefreshCw aria-hidden="true" />
+              <FiRefreshCw
+                aria-hidden="true"
+                className={isLoading ? "admin-spin" : undefined}
+              />
               {isLoading ? "Refreshing" : "Refresh"}
             </button>
           </section>
 
           <section className="admin-kpi-grid" aria-label="Payment overview">
-            <article className="admin-kpi-card">
+            <article className="admin-kpi-card" style={{ "--ov-i": 0 }}>
               <span className="admin-kpi-icon blue">
                 <FiUsers />
               </span>
               <div>
                 <small>Total Users</small>
-                <strong>
-                  {isLoading ? "—" : totals.users.toLocaleString("en-NG")}
+                <strong
+                  className="ov-count"
+                  aria-label={totals.users.toLocaleString("en-NG")}
+                >
+                  {skeleton
+                    ? "\u2014"
+                    : Math.round(usersCount).toLocaleString("en-NG")}
                 </strong>
               </div>
               <span className="admin-kpi-live">Live accounts</span>
             </article>
-            <article className="admin-kpi-card">
+            <article className="admin-kpi-card" style={{ "--ov-i": 1 }}>
               <span className="admin-kpi-icon green">
                 <FiShoppingBag />
               </span>
               <div>
                 <small>Total Purchases</small>
-                <strong>
-                  {isLoading ? "—" : totals.accounts.toLocaleString("en-NG")}
+                <strong
+                  className="ov-count"
+                  aria-label={totals.accounts.toLocaleString("en-NG")}
+                >
+                  {skeleton
+                    ? "\u2014"
+                    : Math.round(purchasesCount).toLocaleString("en-NG")}
                 </strong>
               </div>
               <span className="admin-kpi-live">Recorded</span>
             </article>
-            <article className="admin-kpi-card">
+            <article className="admin-kpi-card" style={{ "--ov-i": 2 }}>
               <span className="admin-kpi-icon purple">
                 <FiCreditCard />
               </span>
               <div>
                 <small>Confirmed Deposits</small>
-                <strong>
-                  {isLoading
-                    ? "—"
+                <strong
+                  className="ov-count"
+                  aria-label={formatNaira(
+                    summary?.deposits?.creditedTotal ?? creditedTotal,
+                  )}
+                >
+                  {skeleton
+                    ? "\u2014"
                     : formatNaira(
-                        summary?.deposits?.creditedTotal ?? creditedTotal,
+                        Math.round(
+                          summary?.deposits?.creditedTotal ?? depositsCount,
+                        ),
                       )}
                 </strong>
               </div>
@@ -197,14 +376,19 @@ function AdminDashboard() {
                 {summary ? `${summary.deposits.credited} credited` : "Credited"}
               </span>
             </article>
-            <article className="admin-kpi-card">
+            <article className="admin-kpi-card" style={{ "--ov-i": 3 }}>
               <span className="admin-kpi-icon orange">
                 <FiActivity />
               </span>
               <div>
                 <small>Webhook Events</small>
-                <strong>
-                  {isLoading ? "—" : totals.webhooks.toLocaleString("en-NG")}
+                <strong
+                  className="ov-count"
+                  aria-label={totals.webhooks.toLocaleString("en-NG")}
+                >
+                  {skeleton
+                    ? "\u2014"
+                    : Math.round(webhooksCount).toLocaleString("en-NG")}
                 </strong>
               </div>
               <span className="admin-kpi-live">Live provider events</span>
@@ -212,7 +396,10 @@ function AdminDashboard() {
           </section>
 
           <section className="admin-overview-grid">
-            <article className="admin-data-card admin-sales-card">
+            <article
+              className="admin-data-card admin-sales-card"
+              style={{ "--ov-i": 4 }}
+            >
               <div className="admin-card-heading">
                 <div>
                   <span className="admin-card-title-icon">
@@ -220,64 +407,71 @@ function AdminDashboard() {
                   </span>
                   <h2>Deposit Overview</h2>
                 </div>
-                <strong>{formatNaira(creditedTotal)}</strong>
-              </div>
-              <div className="admin-chart" aria-label="Recent deposit chart">
-                <div className="admin-chart-grid">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                  <i />
+                <div className="ov-chart-summary">
+                  <strong>{formatNaira(weekTotal)}</strong>
+                  <small>
+                    {weekCount} credited · last 7 days
+                  </small>
                 </div>
-                <svg
-                  viewBox="0 0 700 210"
-                  role="img"
-                  aria-label="Deposit trend"
-                >
-                  <defs>
-                    <linearGradient
-                      id="depositArea"
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop offset="0%" stopColor="#1682ff" stopOpacity=".22" />
-                      <stop
-                        offset="100%"
-                        stopColor="#1682ff"
-                        stopOpacity=".02"
-                      />
-                    </linearGradient>
-                  </defs>
-                  <path
-                    d="M20 175 C85 160 120 120 185 126 S280 170 345 92 S455 62 520 78 S615 55 680 38 L680 196 L20 196 Z"
-                    fill="url(#depositArea)"
-                  />
-                  <path
-                    d="M20 175 C85 160 120 120 185 126 S280 170 345 92 S455 62 520 78 S615 55 680 38"
-                    fill="none"
-                    stroke="#1682ff"
-                    strokeWidth="5"
-                    strokeLinecap="round"
-                  />
-                  {[20, 185, 345, 520, 680].map((cx, index) => (
-                    <circle
-                      key={cx}
-                      cx={cx}
-                      cy={[175, 126, 92, 78, 38][index]}
-                      r="7"
-                      fill="#1682ff"
-                      stroke="#fff"
-                      strokeWidth="4"
-                    />
-                  ))}
-                </svg>
               </div>
+
+              {skeleton ? (
+                <div className="ov-chart-skeleton" aria-hidden="true">
+                  {[42, 66, 30, 78, 52, 88, 60].map((h, i) => (
+                    <i key={i} style={{ "--h": `${h}%`, "--d": `${i * 70}ms` }} />
+                  ))}
+                </div>
+              ) : (
+                <div
+                  className="admin-chart ov-chart"
+                  aria-label="Credited deposits over the last 7 days"
+                >
+                  <div className="admin-chart-grid" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                    <i />
+                  </div>
+                  {!hasData && (
+                    <p className="ov-chart-empty">
+                      No credited deposits in the last 7 days
+                    </p>
+                  )}
+                  <div className="ov-bars">
+                    {buckets.map((bucket, index) => (
+                      <ChartBar
+                        key={bucket.key}
+                        bucket={bucket}
+                        peak={peak}
+                        index={index}
+                        showAmount={`${bucket.label} ${bucket.day} · ${formatNaira(bucket.amount)}`}
+                        format={formatNaira}
+                      />
+                    ))}
+                  </div>
+                  <div className="ov-bars-axis" aria-hidden="true">
+                    {buckets.map((bucket, index) => (
+                      <span
+                        key={bucket.key}
+                        className={
+                          bucket.key === peakLabel?.key ? "is-peak" : undefined
+                        }
+                        style={{ "--ov-i": index }}
+                      >
+                        <b>{bucket.label}</b>
+                        <small>{bucket.day}</small>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
             </article>
 
-            <article className="admin-data-card admin-activity-card">
+            <article
+              className="admin-data-card admin-activity-card"
+              style={{ "--ov-i": 5 }}
+            >
               <div className="admin-card-heading">
                 <div>
                   <span className="admin-card-title-icon">
@@ -287,35 +481,74 @@ function AdminDashboard() {
                 </div>
                 <span className="admin-live-dot">Live</span>
               </div>
-              <div className="admin-activity-list">
-                {isLoading ? (
-                  <p className="admin-empty-copy">Loading deposit records…</p>
+              <div className="admin-activity-list ov-ticker" ref={tickerRef}>
+                {skeleton ? (
+                  <div className="ov-activity-skeleton" aria-hidden="true">
+                    {[0, 1, 2, 3, 4].map((i) => (
+                      <div
+                        className="ov-skeleton-row"
+                        key={i}
+                        style={{ "--ov-i": i }}
+                      >
+                        <i className="ov-skeleton-avatar" />
+                        <span>
+                          <i style={{ width: "58%" }} />
+                          <i style={{ width: "38%" }} />
+                        </span>
+                        <i style={{ width: 44 }} />
+                      </div>
+                    ))}
+                  </div>
                 ) : deposits.length === 0 ? (
                   <p className="admin-empty-copy">No deposit activity yet.</p>
                 ) : (
-                  deposits.slice(0, 5).map((deposit) => (
-                    <div className="admin-activity-row" key={deposit.id}>
-                      <span className="admin-person-avatar">
-                        {(deposit.userName || "C").slice(0, 1).toUpperCase()}
-                      </span>
-                      <div>
-                        <strong>{deposit.userName || "Customer"}</strong>
-                        <small>
-                          {deposit.status || "Deposit"} via{" "}
-                          {deposit.provider || "Payment"}
-                        </small>
+                  <div
+                    className="ov-ticker-track"
+                    style={{ "--ov-ticker-duration": `${Math.max(
+                      18,
+                      deposits.length * 3.4,
+                    )}s` }}
+                  >
+                    {[0, 1].map((pass) => (
+                      <div
+                        className="ov-ticker-group"
+                        key={pass}
+                        aria-hidden={pass === 1 ? "true" : undefined}
+                      >
+                        {deposits.slice(0, 8).map((deposit) => (
+                          <div
+                            className="admin-activity-row"
+                            key={`${pass}-${deposit.id}`}
+                          >
+                            <span className="admin-person-avatar">
+                              {(deposit.userName || "C")
+                                .slice(0, 1)
+                                .toUpperCase()}
+                            </span>
+                            <div>
+                              <strong>{deposit.userName || "Customer"}</strong>
+                              <small>
+                                {deposit.status || "Deposit"} via{" "}
+                                {deposit.provider || "Payment"}
+                              </small>
+                            </div>
+                            <span>{formatNaira(deposit.amount)}</span>
+                          </div>
+                        ))}
                       </div>
-                      <span>{formatNaira(deposit.amount)}</span>
-                    </div>
-                  ))
+                    ))}
+                  </div>
                 )}
               </div>
             </article>
 
-            <article className="admin-balance-card">
+            <article className="admin-balance-card" style={{ "--ov-i": 6 }}>
+              <div className="ov-balance-glow" aria-hidden="true" />
               <span>Total wallet liabilities</span>
-              <strong>
-                {formatNaira(summary?.wallets?.liabilities ?? creditedTotal)}
+              <strong aria-label={formatNaira(
+                summary?.wallets?.liabilities ?? creditedTotal,
+              )}>
+                {formatNaira(Math.round(liabilitiesCount))}
               </strong>
               <button type="button" onClick={() => navigate("/admin/payments")}>
                 View records
@@ -325,7 +558,7 @@ function AdminDashboard() {
               </div>
             </article>
 
-            <article className="admin-actions-card">
+            <article className="admin-actions-card" style={{ "--ov-i": 7 }}>
               <h2>Quick Actions</h2>
               <div>
                 <button type="button" onClick={() => navigate("/admin/users")}>
@@ -333,7 +566,7 @@ function AdminDashboard() {
                   <span>Manage Users</span>
                 </button>
                 <button type="button" onClick={load}>
-                  <FiRefreshCw />
+                  <FiRefreshCw className={isLoading ? "admin-spin" : undefined} />
                   <span>Refresh Data</span>
                 </button>
                 <button

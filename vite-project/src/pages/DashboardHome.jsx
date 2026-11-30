@@ -16,7 +16,7 @@ import {
   FaInstagram,
   FaFacebookF,
 } from "react-icons/fa";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useBalance } from "../hooks/useBalance";
 import { useTransactions } from "../hooks/useTransactions";
 import { useUsdToNgnRate } from "../wallet/exchangeRate";
@@ -223,36 +223,28 @@ function DashboardHome() {
               subtext="Get a number"
               brandClass="whatsapp"
               Icon={FaWhatsapp}
-              onClick={() =>
-                navigate("/buy", { state: { service: "WhatsApp" } })
-              }
+              to="/buy/whatsapp"
             />
             <ServiceCard
               name="Telegram"
               subtext="Get a number"
               brandClass="telegram"
               Icon={FaTelegramPlane}
-              onClick={() =>
-                navigate("/buy", { state: { service: "Telegram" } })
-              }
+              to="/buy/telegram"
             />
             <ServiceCard
               name="Instagram"
               subtext="Get a number"
               brandClass="instagram"
               Icon={FaInstagram}
-              onClick={() =>
-                navigate("/buy", { state: { service: "Instagram" } })
-              }
+              to="/buy/instagram"
             />
             <ServiceCard
               name="Facebook"
               subtext="Get a number"
               brandClass="facebook"
               Icon={FaFacebookF}
-              onClick={() =>
-                navigate("/buy", { state: { service: "Facebook" } })
-              }
+              to="/buy/facebook"
             />
           </div>
         </section>
@@ -298,19 +290,16 @@ function DashboardHome() {
   );
 }
 
-function ServiceCard({ name, subtext, brandClass, Icon, onClick }) {
+function ServiceCard({ name, subtext, brandClass, Icon, to }) {
+  // A real link, not a div with onClick: the browser's own semantics then give
+  // keyboard focus, middle-click/new-tab and correct history (back returns to
+  // the dashboard), and the anchor carries ?service so a deep link still works
+  // if the id is ever read from the query string.
   return (
-    <div
+    <Link
+      to={to}
       className="service-card"
-      onClick={onClick}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          onClick();
-        }
-      }}
+      aria-label={`Buy a ${name} number`}
     >
       <div className={`service-icon-wrapper ${brandClass}`}>
         <Icon />
@@ -319,7 +308,7 @@ function ServiceCard({ name, subtext, brandClass, Icon, onClick }) {
         <h3 className="service-name">{name}</h3>
         <span className="service-subtext">{subtext}</span>
       </div>
-    </div>
+    </Link>
   );
 }
 

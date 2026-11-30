@@ -94,6 +94,11 @@ function AppRoutes() {
           <Route element={<DashboardLayout />}>
             <Route path="/dashboard" element={<DashboardHome />} />
             <Route path="/buy" element={<Buy />} />
+            {/* Service-specific entry points (/buy/whatsapp, /buy/telegram,
+                /buy/instagram, /buy/facebook). Same page and same purchase
+                flow - the service id only preselects it, so a dashboard card
+                lands directly on that service's country list. */}
+            <Route path="/buy/:serviceId" element={<Buy />} />
             <Route path="/my-numbers" element={<MyNumbers />} />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/profile" element={<Profile />} />
