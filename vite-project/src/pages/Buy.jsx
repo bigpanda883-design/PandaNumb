@@ -5,11 +5,8 @@ import {
   FiCheck,
   FiLoader,
   FiAlertCircle,
-  FiArrowRight,
   FiRefreshCw,
-  FiZap,
-  FiMessageSquare,
-  FiCopy,
+  FiPlus,
 } from "react-icons/fi";
 import { FaShieldHalved } from "react-icons/fa6";
 import { Link, useLocation, useMatch, useNavigate } from "react-router-dom";
@@ -19,6 +16,7 @@ import { addTransaction, TRANSACTION_TYPES } from "../wallet/transactionStore";
 import { addActivation } from "../wallet/activationStore";
 import { getNumbersStatus } from "../services/smsProvider";
 import { purchaseNumber } from "../services/numbersApi";
+import { fetchOffer, fetchServiceInventory } from "../services/voucherApi";
 import { useCatalogue } from "../services/accPrices";
 import { getAppIdentity } from "../config/appCatalog";
 import { buildCountryList } from "../config/countryCatalog";
@@ -93,6 +91,24 @@ const VISIBLE_SERVICE_LIMIT = 24;
 /** Services a dashboard card links to; each one has its own /buy/<id> URL. */
 const FEATURED_SERVICES = ["whatsapp", "telegram", "instagram", "facebook"];
 
+/**
+ * The three inventory filters, in the order they appear on the Buy page.
+ * They are real filters, applied to the live voucher list from the backend:
+ *   usa-server   the USA server only (provider ISO US)
+ *   usa-vouchers the USA vouchers that can be bought right now
+ *   all          every supported country and its available vouchers
+ */
+const INVENTORY_FILTERS = [
+  { id: "usa-server", label: "USA Server", hint: "USA only" },
+  { id: "usa-vouchers", label: "USA Vouchers", hint: "Vouchers" },
+  { id: "all", label: "All Countries", hint: "Worldwide" },
+];
+
+const LIVE_REFRESH_MS = 45_000;
+
+/** How many voucher options to show per country before a "more" is needed. */
+const VOUCHER_LIST_LIMIT = 12;
+
 /** ₦1,234 (no decimals - prices are whole naira). */
 const naira = (value) => `₦${Number(value || 0).toLocaleString("en-NG")}`;
 
@@ -145,7 +161,6 @@ function Buy() {
     catalogue,
     isLoading: isLoadingCatalogue,
     error: catalogueError,
-    isWarmingUp,
     retry: retryCatalogue,
   } = useCatalogue();
 
@@ -455,7 +470,10 @@ function Buy() {
   // frame. Deriving it during render makes "what is selected" true immediately.
   const effectiveOffer = useMemo(() => {
     if (!selectedAppService || serviceOptions.length === 0) return null;
-    if (selectedOffer && serviceOptions.some((o) => o.id === selectedOffer.id)) {
+    if (
+      selectedOffer &&
+      serviceOptions.some((o) => o.id === selectedOffer.id)
+    ) {
       return selectedOffer;
     }
     return serviceOptions[0];
@@ -496,7 +514,8 @@ function Buy() {
   // true from the first frame rather than one render later.
   const stockKey = `${selectedCountry?.providerId ?? ""}:${selectedAppService?.id ?? ""}`;
   const stockIsForThisSelection =
-    providerStockKeyFetched === stockKey && Boolean(selectedCountry?.providerId);
+    providerStockKeyFetched === stockKey &&
+    Boolean(selectedCountry?.providerId);
   const currentStock = stockIsForThisSelection ? providerStock : null;
   const currentStockError = stockIsForThisSelection ? stockFailure : null;
   // True from the first frame after a country is picked - never one render of
@@ -614,16 +633,19 @@ function Buy() {
     // The server's own explanation wins: for a refused service it names the
     // reason (e.g. "Baidu is not sold...") or the real provider cost.
     if (error.code === "PRICE_CHANGED") {
-      return error.message || "The price changed. Please review and confirm again.";
+      return (
+        error.message || "The price changed. Please review and confirm again."
+      );
     }
     return error.message || "Failed to purchase number. Please try again.";
   };
 
   const handleConfirmPurchase = async () => {
     if (isSubmitting) return;
-    if (hasInsufficientFunds || isLoadingStock || currentStockError)
-      return;
-    if (!hasKnownPrice || !selectedCountry || !selectedOffer) return;
+    if (hasInsufficientFunds || isLoadingStock || currentStockError) return;
+    // `effectiveOffer` is the offer the page actually shows (the buyer's choice
+    // or the country's cheapest default), so it is what must be purchased.
+    if (!hasKnownPrice || !selectedCountry || !effectiveOffer) return;
 
     const countryCode = selectedCountry?.providerId;
     if (!countryCode || !selectedAppService?.id) return;
@@ -644,7 +666,7 @@ function Buy() {
         countrySlug: selectedCountry.slug,
         // The catalogue variant the user chose ("Lowest price" / "Next tier"),
         // so the server charges exactly that tier instead of re-picking.
-        variantId: selectedOffer.variantId,
+        variantId: effectiveOffer.variantId,
         serviceName: selectedAppService.label,
         countryName: selectedCountry.name,
         price: purchasePrice,
@@ -730,9 +752,7 @@ function Buy() {
           <div className="buy-header-left">
             <div className="buy-title-group">
               <h1 className="buy-main-title">Buy a number</h1>
-              <span className="buy-step-indicator">
-                Step 1 of 3 · Service
-              </span>
+              <span className="buy-step-indicator">Step 1 of 3 · Service</span>
             </div>
           </div>
         </header>
@@ -749,19 +769,6 @@ function Buy() {
               readOnly
             />
           </div>
-
-          {isWarmingUp && (
-            <div className="purchase-error-card" role="status" aria-live="polite">
-              <div className="insufficient-header">
-                <FiLoader className="spinner-icon" />
-                <h3>Preparing the price catalogue</h3>
-              </div>
-              <p className="insufficient-text">
-                This only happens the first time. Prices are being loaded from
-                the provider.
-              </p>
-            </div>
-          )}
 
           <div className="services-grid" aria-busy="true">
             {Array.from({ length: 8 }, (_, index) => (
@@ -893,8 +900,9 @@ function Buy() {
 
           {hiddenServiceCount > 0 && (
             <p className="service-more-hint">
-              Showing the {VISIBLE_SERVICE_LIMIT} most widely available services.
-              Search to find {hiddenServiceCount.toLocaleString()} more.
+              Showing the {VISIBLE_SERVICE_LIMIT} most widely available
+              services. Search to find {hiddenServiceCount.toLocaleString()}{" "}
+              more.
             </p>
           )}
         </div>
@@ -1000,7 +1008,7 @@ function Buy() {
             <div className="confirm-row">
               <span className="confirm-label">Offer</span>
               <span className="confirm-value">
-                {selectedOffer ? selectedOffer.label : "Select an offer"}
+                {effectiveOffer ? effectiveOffer.label : "Select an offer"}
               </span>
             </div>
 
@@ -1071,17 +1079,15 @@ function Buy() {
             </div>
           )}
 
-          {providerCount === 0 &&
-            !currentStockError &&
-            !isLoadingStock && (
-              <div className="purchase-error-card" role="alert">
-                <p className="insufficient-text">
-                  No live numbers are available for this{" "}
-                  {selectedAppService.label} offer in {selectedCountry.name}{" "}
-                  right now.
-                </p>
-              </div>
-            )}
+          {providerCount === 0 && !currentStockError && !isLoadingStock && (
+            <div className="purchase-error-card" role="alert">
+              <p className="insufficient-text">
+                No live numbers are available for this{" "}
+                {selectedAppService.label} offer in {selectedCountry.name} right
+                now.
+              </p>
+            </div>
+          )}
 
           {hasInsufficientFunds && (
             <div className="insufficient-funds-card" role="alert">
@@ -1144,8 +1150,14 @@ function Buy() {
           {/* The confirm button stays visible even when the wallet is short:
               the insufficient-funds card above explains the gap and offers
               "Fund wallet", and a button that vanishes reads as a broken page.
-              It is simply disabled until there is enough balance. */}
-          {hasKnownPrice && selectedOffer && (
+              It is simply disabled until there is enough balance.
+
+              `effectiveOffer` (not `selectedOffer`) is what gates the button:
+              the page defaults to the country's cheapest offer, so a country
+              picked from step 2 is immediately purchasable. Gating on the raw
+              `selectedOffer` state left the page with no button at all until
+              the buyer manually clicked an offer card. */}
+          {hasKnownPrice && effectiveOffer && (
             <button
               type="button"
               className="confirm-submit-btn"

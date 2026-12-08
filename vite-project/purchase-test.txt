@@ -1,0 +1,41 @@
+== signup
+{
+ "status": 201,
+ "user": "c7ee2077-c5cb-4d05-9b69-ceb36a075e9e",
+ "message": "Your account is ready."
+}
+
+== purchase with ₦0 wallet
+{
+ "status": 402,
+ "body": {
+  "error": "INSUFFICIENT_FUNDS",
+  "message": "Your wallet balance is not enough to complete this purchase."
+ }
+}
+
+== balance after funding
+10000
+
+== purchase telegram (request 28)
+{
+ "status": 502,
+ "error": "NO_BALANCE",
+ "message": "The provider account is out of credit, so numbers cannot be issued."
+}
+
+== replay same idempotency key
+{
+ "status": 502,
+ "sameNumber": false
+}
+
+== wallet debits written
+0
+
+== final state
+{
+ "balance": 10000,
+ "numbers": 0,
+ "purchasesRecorded": 0
+}

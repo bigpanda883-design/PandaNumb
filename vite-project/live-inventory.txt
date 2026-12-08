@@ -1,0 +1,17 @@
+== offer US facebook
+{"error":"fetch failed","message":"Live inventory is temporarily unavailable. Please try again."}
+
+== offer US telegram (request 28)
+{"error":"fetch failed","message":"Live inventory is temporarily unavailable. Please try again."}
+
+== offer US telegram (default)
+{"status":200,"country":"usa","service":"telegram","providerLive":true,"providerPool":641,"selected":{"variantId":"virtual8","stock":1426,"sellingPrice":2000,"providerCost":1575},"vouchers":[{"id":"virtual8","stock":1426,"price":2000,"cost":1575,"sellable":true,"priority":0,"reason":null},{"id":"virtual28","stock":59553,"price":2500,"cost":1823,"sellable":true,"priority":1,"reason":null},{"id":"virtual58","stock":0,"price":null,"cost":11875,"sellable":false,"priority":100,"reason":"Voucher out of stock"},{"id":"virtual63","stock":77,"price":2200,"cost":1340,"sellable":true,"priority":100,"reason":null},{"id":"virtual51","stock":35468,"price":2600,"cost":1843,"sellable":true,"priority":999,"reason":null}]}
+
+== offer US whatsapp (request 51 - must not auto)
+{"status":200,"country":"usa","service":"whatsapp","providerLive":true,"providerPool":455,"selected":{"variantId":"virtual8","stock":31276,"sellingPrice":2500,"providerCost":1741},"vouchers":[{"id":"virtual28","stock":14924,"price":5600,"cost":3938,"sellable":true,"priority":100,"reason":null},{"id":"virtual51","stock":0,"price":null,"cost":1838,"sellable":false,"priority":100,"reason":"Voucher out of stock"},{"id":"virtual58","stock":0,"price":null,"cost":13513,"sellable":false,"priority":100,"reason":"Voucher out of stock"},{"id":"virtual63","stock":0,"price":null,"cost":3870,"sellable":false,"priority":100,"reason":"Voucher out of stock"},{"id":"virtual8","stock":31276,"price":2500,"cost":1741,"sellable":true,"priority":100,"reason":null}]}
+
+== service facebook (all)
+{"status":200,"count":10,"us":[{"slug":"usa","name":"United States","server":"USA","providerLive":true,"selected":{"variantId":"virtual51","stock":19604,"price":1600},"vouchers":[{"id":"virtual8","stock":0,"price":null,"sellable":false},{"id":"virtual51","stock":19604,"price":1600,"sellable":true},{"id":"virtual63","stock":3,"price":1600,"sellable":true},{"id":"virtual28","stock":37892,"price":1800,"sellable":true},{"id":"virtual58","stock":0,"price":null,"sellable":false}]}],"first3":[{"slug":"brazil","name":"Brazil","selected":"virtual34","price":500,"stock":1245017},{"slug":"canada","name":"Canada","selected":"virtual8","price":500,"stock":102405},{"slug":"england","name":"United Kingdom","selected":"virtual51","price":500,"stock":4557}]}
+
+== service telegram (all)
+{"status":200,"count":10,"us":[{"slug":"usa","name":"United States","server":"USA","providerLive":true,"selected":{"variantId":"virtual8","stock":1426,"price":2000},"vouchers":[{"id":"virtual8","stock":1426,"price":2000,"sellable":true},{"id":"virtual28","stock":59553,"price":2500,"sellable":true},{"id":"virtual63","stock":77,"price":2200,"sellable":true},{"id":"virtual58","stock":0,"price":null,"sellable":false},{"id":"virtual51","stock":35468,"price":2600,"sellable":true}]}],"first3":[{"slug":"usa","name":"United States","selected":"virtual8","price":2000,"stock":1426},{"slug":"brazil","name":"Brazil","selected":"virtual34","price":2200,"stock":434507},{"slug":"canada","name":"Canada","selected":"virtual34","price":2200,"stock":4309266}]}

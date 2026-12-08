@@ -246,33 +246,41 @@
   display: none;
 }
 
-/* Stats Cards Grid (Responsive Flex Alignment) */
+/* Stats Cards Grid (Compact strip) */
 .stats-cards-grid,
 .dashboard-home-wrapper .stats-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+  display: grid;
+  /* Always four in a row - smaller tiles, not taller stacked ones. */
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
   width: 100%;
-  margin-bottom: 28px;
+  margin-bottom: 24px;
+  margin-top: 4px;
 }
 
 .stats-cards-grid > *,
 .dashboard-home-wrapper .stats-grid > * {
-  flex: 1 1 calc(25% - 9px);
-  min-width: 140px;
+  /* Grid items size from their track: no min-width floor, so long figures
+     (a ₦ balance) cannot push one card wider than the others or overflow the
+     row on a narrow phone. */
+  min-width: 0;
   box-sizing: border-box;
 }
 
 .dashboard-home-wrapper .stat-card {
   background: #ffffff;
-  border-radius: 20px;
-  padding: 16px;
-  border: 1px solid #dce3eb;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+  /* Compact, flat tiles: 20px padding turned four stats into a wall of chrome
+     that pushed the real actions (Buy / Purchase / Activity) below the fold. */
+  border-radius: 12px;
+  padding: 8px 9px;
+  border: 1px solid #e3e8f0;
+  box-shadow: none;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  gap: 7px;
   box-sizing: border-box;
-  min-height: 115px;
+  min-height: 0;
+  min-width: 0;
 }
 
 .stat-icon-circle,
@@ -280,42 +288,71 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
   color: #0066ff;
   background: #e4f1ff;
-  font-size: 16px;
-  margin-bottom: 12px;
+  font-size: 12px;
+  margin-bottom: 0;
+}
+
+.stat-icon-circle svg,
+.stat-card-icon svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Value over label, so the figure reads first, both tiny. */
+.stat-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
 }
 
 .stat-value,
 .stat-card-value {
-  font-size: 18px;
+  font-size: 13px;
   font-weight: 800;
-  color: #000000;
-  margin-bottom: 2px;
+  color: #0b1220;
+  margin-bottom: 0;
+  /* A currency figure is long and has no spaces to break at: keep it on one
+     line and shrink it rather than letting it spill out of the card. */
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
 }
 
 .stat-label,
 .stat-card-label {
-  font-size: 12px;
-  color: #64748b;
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #7a8699;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  letter-spacing: 0.01em;
 }
 
 /* Popular Services Grid */
 .popular-services-grid,
 .dashboard-home-wrapper .services-grid {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* Six services: three per row on a wide screen (the rule further down), so
+     the grid is declared in columns rather than as wrapping flex items whose
+     widths had to account for the gap by hand. */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   width: 100%;
 }
 
 .popular-services-grid > *,
 .dashboard-home-wrapper .services-grid > * {
-  flex: 1 1 calc(25% - 9px);
-  min-width: 140px;
+  min-width: 0;
   box-sizing: border-box;
 }
 
@@ -695,5 +732,375 @@
   .balance-loading-bar {
     width: 140px;
     height: 28px;
+  }
+}/* ---- Official app logos on the Popular services cards --------------------
+ * The card's icon slot is a 40px circle; it now carries the platform's own logo
+ * tile rather than an approximated glyph. The tile supplies its own brand colour
+ * (see <AppLogo>), so the old per-brand pastel backgrounds on the wrapper are
+ * cleared here instead of being left visible behind the logo.
+ */
+.dashboard-home-wrapper .service-icon-wrapper {
+  background: transparent;
+  padding: 0;
+}
+
+.dashboard-home-wrapper .service-icon-wrapper .app-logo {
+  width: 40px !important;
+  height: 40px !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 12px rgba(20, 40, 80, 0.12);
+}
+
+.dashboard-home-wrapper .service-card:hover .app-logo {
+  transform: scale(1.06) rotate(-3deg);
+}
+
+/* Six services on a wide screen, three on a tablet, two on a phone.
+   These override the grid template set on the shared rule above. */
+.dashboard-home-wrapper .popular-services-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 640px) {
+  .dashboard-home-wrapper .popular-services-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   Phone layout for the user dashboard
+   -----------------------------------------------------------------------------
+   The balance card, the four stat tiles and the two sections used the desktop
+   spacing unchanged on a phone (24px card padding, 115px stat tiles, 40px
+   balance figure), so the first thing a buyer saw was a wall of chrome with
+   only half a row of stats visible, and the growth was 100vh-tall panels. These
+   are the phone sizes, applied only to the dashboard home so every other page
+   keeps its own spacing.
+   -------------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  .dashboard-home-wrapper .balance-card-banner {
+    margin-bottom: 18px;
+    border-radius: 20px;
+    padding: 18px 16px;
+  }
+
+  .balance-amount-display {
+    min-height: 40px;
+    margin: 10px 0 16px;
+  }
+
+  .balance-text {
+    font-size: 30px;
+    letter-spacing: -0.6px;
+    /* A very large balance must not overflow the card. */
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .balance-actions-row {
+    gap: 8px;
+  }
+
+  .deposit-action-btn,
+  .buy-number-action-btn {
+    padding: 11px 12px;
+    font-size: 12.5px;
+  }
+
+  .stats-cards-grid,
+  .dashboard-home-wrapper .stats-grid {
+    /* FOUR on one row even on a phone - the strip is the compact secondary
+       information and must not take half the screen. */
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 18px;
+  }
+
+  .dashboard-home-wrapper .stat-card {
+    border-radius: 10px;
+    padding: 6px 7px;
+    gap: 5px;
+    min-height: 0;
+  }
+
+  .stat-icon-circle,
+  .stat-card-icon {
+    width: 20px;
+    height: 20px;
+    border-radius: 7px;
+    margin-bottom: 0;
+    font-size: 11px;
+  }
+
+  .stat-icon-circle svg,
+  .stat-card-icon svg {
+    width: 11px;
+    height: 11px;
+  }
+
+  .stat-value,
+  .stat-card-value {
+    font-size: 11.5px;
+  }
+
+  .stat-label,
+  .stat-card-label {
+    font-size: 8.5px;
+    line-height: 1.25;
+    color: #7a8699;
+  }
+
+  .popular-services-section,
+  .recent-transactions-section {
+    margin-bottom: 20px;
+  }
+
+  .dashboard-home-wrapper .service-card {
+    border-radius: 16px;
+    padding: 12px;
+    min-height: 0;
+    gap: 8px;
+  }
+
+  .dashboard-home-wrapper .service-icon-wrapper .app-logo {
+    width: 32px !important;
+    height: 32px !important;
+    border-radius: 10px !important;
+  }
+
+  .dashboard-home-wrapper .service-icon-wrapper {
+    width: 32px;
+    height: 32px;
+    margin-bottom: 8px;
+  }
+
+  .dashboard-home-wrapper .service-name {
+    font-size: 13px;
+  }
+
+  .service-subtext {
+    font-size: 11px;
+  }
+
+  .transaction-row,
+  .recent-transactions-section .transaction-row {
+    min-height: 0;
+    border-radius: 14px;
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .transaction-icon {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
+  }
+
+  .transaction-copy strong {
+    font-size: 13px;
+  }
+
+  .transaction-amount strong {
+    font-size: 13px;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   QUICK ACTIONS - the primary dashboard shortcuts
+   -----------------------------------------------------------------------------
+   Buy Numbers, Purchase, Activity and Active Logs get the space and the visual
+   weight; the four statistics below are a slim strip. The Buy Numbers card is
+   tinted with the Panda Number blue and carries the only filled icon tile, so
+   it reads as the main action. Everything is a real <Link>, so every card has
+   its own route, its own history entry and keyboard focus.
+   -------------------------------------------------------------------------- */
+.quick-actions {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.quick-actions-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.quick-actions-grid {
+  display: grid;
+  /* Two columns on a phone; wide screens fit all four side by side. */
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+
+.quick-action-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 66px;
+  padding: 12px 13px;
+  box-sizing: border-box;
+  border: 1px solid #dce3eb;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #0f172a;
+  text-decoration: none;
+  transition:
+    transform 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.quick-action-card:hover {
+  transform: translateY(-1px);
+  border-color: #b9cdf0;
+  box-shadow: 0 6px 16px rgba(20, 40, 80, 0.07);
+}
+
+.quick-action-card:focus-visible {
+  outline: 3px solid rgba(0, 102, 255, 0.35);
+  outline-offset: 2px;
+}
+
+.quick-action-card:active {
+  transform: scale(0.985);
+}
+
+/* Primary action: Buy Numbers. */
+.quick-action-card.primary {
+  border-color: #c7dcff;
+  background: linear-gradient(100deg, #eef5ff 0%, #ffffff 100%);
+}
+
+.quick-action-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: #e4f1ff;
+  color: #0066ff;
+  font-size: 18px;
+}
+
+.quick-action-card.primary .quick-action-icon {
+  background: linear-gradient(135deg, #1a7bff, #0066ff);
+  color: #ffffff;
+  box-shadow: 0 6px 14px rgba(0, 102, 255, 0.28);
+}
+
+.quick-action-icon.purchase {
+  background: #e6f7ee;
+  color: #0f8a4b;
+}
+
+.quick-action-icon.activity {
+  background: #efeaff;
+  color: #6a4bd8;
+}
+
+.quick-action-icon.logs {
+  background: #fff1e3;
+  color: #c2761a;
+}
+
+.quick-action-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.quick-action-copy strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: #0b1220;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-action-copy small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #7a8699;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quick-action-arrow {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  color: #0066ff;
+}
+
+@media (min-width: 769px) {
+  .quick-actions-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 400px) {
+  .quick-actions-grid {
+    gap: 8px;
+  }
+
+  .quick-action-card {
+    min-height: 60px;
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .quick-action-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    font-size: 15px;
+  }
+
+  .quick-action-copy strong {
+    font-size: 12.5px;
+  }
+
+  .quick-action-copy small {
+    font-size: 10px;
+  }
+
+  .quick-action-arrow {
+    display: none;
+  }
+}
+
+/* -----------------------------------------------------------------------------
+   Phone spacing
+   -----------------------------------------------------------------------------
+   The bottom clearance is owned by `.dashboard-content` in Dashboard.css, which
+   reserves the nav's full height INCLUDING env(safe-area-inset-bottom) via
+   --bottom-nav-clearance. Nothing is added here, so the page does not reserve
+   the bar's height twice and leave a dead white band above it.
+   -------------------------------------------------------------------------- */
+@media (max-width: 768px) {
+  .dashboard-home-wrapper {
+    overflow-x: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quick-action-card {
+    transition: none;
+  }
+
+  .quick-action-card:hover,
+  .quick-action-card:active {
+    transform: none;
   }
 }

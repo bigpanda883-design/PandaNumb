@@ -155,3 +155,75 @@ html[data-theme="dark"] .admin-activity-page .admin-filter-grid {
 html[data-theme="dark"] .admin-activity-page .admin-timeline > li::before {
   border-color: var(--admin-surface, #121c2d);
 }
+/* ---- Activity history (user-facing audit) --------------------------------
+ * Scoped to .admin-activity-page. The icon tone tells the event class at a
+ * glance; the detail column is the only multi-line cell.
+ */
+.admin-activity-page .admin-log-icon {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 28px;
+  border-radius: 8px;
+  background: var(--admin-blue-soft, #edf4ff);
+  color: #3579ef;
+}
+
+.admin-activity-page .admin-log-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.admin-activity-page .admin-log-icon.green {
+  background: #e3f8ed;
+  color: #1a9c66;
+}
+.admin-activity-page .admin-log-icon.orange {
+  background: #fff1df;
+  color: #d98322;
+}
+.admin-activity-page .admin-log-icon.purple {
+  background: #f1edff;
+  color: #7956db;
+}
+.admin-activity-page .admin-log-icon.red {
+  background: #ffecee;
+  color: #c2414f;
+}
+
+.admin-activity-page .admin-table td.admin-log-detail {
+  max-width: 320px;
+  color: var(--admin-ink-2, #536176);
+  font-size: 10px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .admin-activity-page .admin-table td.admin-log-detail {
+    max-width: 200px;
+  }
+}
+
+html[data-theme="dark"] .admin-activity-page .admin-log-icon {
+  background: #1c2b45;
+  color: #8ec1ff;
+}
+html[data-theme="dark"] .admin-activity-page .admin-log-icon.green {
+  background: #12322a;
+  color: #5fe0a6;
+}
+html[data-theme="dark"] .admin-activity-page .admin-log-icon.orange {
+  background: #33280f;
+  color: #ffc978;
+}
+html[data-theme="dark"] .admin-activity-page .admin-log-icon.purple {
+  background: #241c40;
+  color: #b7a3ff;
+}
+html[data-theme="dark"] .admin-activity-page .admin-log-icon.red {
+  background: #3a1620;
+  color: #ff9fb2;
+}

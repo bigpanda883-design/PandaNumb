@@ -3,13 +3,17 @@ import { FiEye, FiEyeOff, FiPlus, FiSmartphone } from "react-icons/fi";
 import { Link } from "react-router-dom";
 import { useUsdToNgnRate } from "../wallet/exchangeRate";
 import { useBalance } from "../hooks/useBalance";
+import { useRevealToggle } from "../hooks/useRevealToggle";
 import "../CSS/dashboard/components/BalanceCard.css";
 
 // NOTE: no provider API key here, and none anywhere in the frontend.
 // The SMS provider is reached only through our own backend (server/index.js).
 
 function BalanceCard() {
-  const [isVisible, setIsVisible] = useState(true);
+  // Hidden by default and reset when the user leaves this page. The icon and the
+  // label describe the ACTION, so the first click always reveals the figure.
+  const reveal = useRevealToggle(false);
+  const isVisible = reveal.visible;
   const [currency, setCurrency] = useState("NGN");
   const [animatedValue, setAnimatedValue] = useState(0);
 
@@ -87,10 +91,12 @@ function BalanceCard() {
           <button
             type="button"
             className="balance-eye-btn"
-            onClick={() => setIsVisible((prev) => !prev)}
+            onClick={reveal.toggle}
+            aria-pressed={isVisible}
             aria-label={isVisible ? "Hide balance" : "Show balance"}
+            title={isVisible ? "Hide balance" : "Show balance"}
           >
-            {isVisible ? <FiEye /> : <FiEyeOff />}
+            {isVisible ? <FiEyeOff /> : <FiEye />}
           </button>
         </div>
 

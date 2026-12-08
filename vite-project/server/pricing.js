@@ -30,6 +30,59 @@
 
 import { getSellingPriceOverride } from "./priceOverrides.js";
 
+/* Per-VOUCHER rules (enable / priority / allowed in automatic failover).
+ *
+ * Registered by db.js exactly like priceOverrides.js, so this module never
+ * imports the database. Two facts decide a voucher's fate before pricing:
+ *
+ *   enabled     false = the operator switched it off. It is NEVER selected,
+ *                      automatically or otherwise.
+ *   allowAuto   false = it may only be bought when the customer explicitly
+ *                      chose it; the automatic failover will not substitute
+ *                      it. This is how "do NOT use voucher 51" is enforced
+ *                      without hardcoding a voucher id in logic the operator
+ *                      cannot change.
+ *
+ * `price` on a rule is an exact selling price for that one voucher and wins
+ * over both the automatic price and the rounding step.
+ */
+
+/** @type {null | (() => Map<string, object>) } */
+let ruleReader = null;
+/** @type {Map<string, object> | null} */
+let ruleCache = null;
+
+/** Called once by db.js with its getVoucherRuleMap function. */
+export function applyVoucherRuleReader(fn) {
+  ruleReader = typeof fn === "function" ? fn : null;
+  ruleCache = null;
+}
+
+function voucherRules() {
+  if (!ruleCache && ruleReader) {
+    try {
+      ruleCache = ruleReader();
+    } catch {
+      ruleCache = new Map();
+    }
+  }
+  return ruleCache || new Map();
+}
+
+/** Drop the cache so the next read sees rules just written by an admin. */
+export function reloadVoucherRules() {
+  ruleCache = null;
+  return voucherRules().size;
+}
+
+/** The rule for one offer, or null when the operator has not set one. */
+export function getVoucherRule(countrySlug, cardId, variantId) {
+  if (!cardId || !variantId) return null;
+  return (
+    voucherRules().get(`${countrySlug || ""}|${cardId}|${variantId}`) || null
+  );
+}
+
 /** Every supported service is priced by exactly one of these tiers. */
 export const PRICE_TIERS = {
   google: { label: "Google", mode: "fixed", base: 500, min: 450, max: 700 },
@@ -461,6 +514,8 @@ export function getPricingConfig() {
       String(process.env.NUMBER_ALLOW_OTHER_TIER || "false")
         .trim()
         .toLowerCase() === "true",
+    // Automatic prices round UP to this many naira (₦100 by default).
+    roundingStep: getRoundingStep(),
   };
 }
 
@@ -505,6 +560,30 @@ export function getTierConfig(tierKey) {
 
 function roundUpToNearestTen(value) {
   return Math.ceil(value / 10) * 10;
+}
+
+/**
+ * Round a price UP to the nearest multiple of `step` naira.
+ *
+ * Default step is ₦100 (configurable with `PRICE_ROUNDING_STEP`; 1 disables
+ * rounding): ₦1,714 -> ₦1,800, ₦1,155 -> ₦1,200. Only ever rounds UP - a price
+ * is never rounded below the provider cost - and a price that is already a
+ * clean multiple is left alone.
+ */
+export function roundSellingPriceUp(value, step = getRoundingStep()) {
+  const price = Number(value);
+  if (!Number.isFinite(price) || price <= 0) return null;
+  const size = Number(step);
+  if (!Number.isFinite(size) || size <= 1) return Math.ceil(price);
+  // Round the small epsilon away first so 1799.9999 -> 1800, not 1900.
+  return Math.ceil(Math.round(price * 100) / 100 / size) * size;
+}
+
+/** The configured rounding unit for automatic selling prices (default ₦100). */
+export function getRoundingStep() {
+  const raw = Number(process.env.PRICE_ROUNDING_STEP ?? 100);
+  if (!Number.isFinite(raw) || raw < 1) return 100;
+  return Math.min(Math.round(raw), 100_000);
 }
 
 /**
@@ -556,6 +635,11 @@ export function priceVariant(input, config = getPricingConfig()) {
     price = requested;
   }
 
+  // Clean, rounded Naira amounts (upward to the nearest ₦100 by default). This
+  // applies to the AUTOMATIC price only; a price an administrator set below
+  // replaces it verbatim and is never re-rounded.
+  price = roundSellingPriceUp(price, config?.roundingStep ?? getRoundingStep()) ?? price;
+
   price = Math.min(Math.max(price, 1), 10_000_000);
 
   // An administrator may have set the SELLING price for this exact offer on the
@@ -568,8 +652,22 @@ export function priceVariant(input, config = getPricingConfig()) {
     input?.serviceId,
     input?.variantId,
   );
+  // A per-VOUCHER price (the preferred Telegram voucher priced at ₦2,000, say)
+  // is the most specific instruction there is, so it ranks first.
+  const voucherRule = getVoucherRule(
+    input?.countrySlug,
+    input?.serviceId,
+    input?.variantId,
+  );
+  const rulePrice =
+    voucherRule && Number(voucherRule.price) > 0
+      ? Number(voucherRule.price)
+      : null;
   let priceSource = "auto";
-  if (override !== null) {
+  if (rulePrice !== null) {
+    price = rulePrice;
+    priceSource = "voucher";
+  } else if (override !== null) {
     price = override;
     priceSource = "override";
   }
@@ -602,6 +700,9 @@ export function priceVariant(input, config = getPricingConfig()) {
 
   if (priceSource === "override" && status === "ok") {
     note = `Custom selling price set by an administrator (provider cost ₦${cost.toLocaleString()}).`;
+  }
+  if (priceSource === "voucher" && status === "ok") {
+    note = `Voucher price set by an administrator (provider cost ₦${cost.toLocaleString()}).`;
   }
 
   return {

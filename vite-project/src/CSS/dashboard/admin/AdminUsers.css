@@ -105,7 +105,113 @@
   }
 }
 
+/* ---- account removal ----------------------------------------------------
+ * A small, quiet icon on each row and one labelled button on the detail header.
+ * Neither is the row's primary action, so neither competes with "View details".
+ */
+.admin-users-page .admin-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin-users-page .admin-delete-button {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--usr-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--admin-muted, #7c899e);
+  cursor: pointer;
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease;
+}
+
+.admin-users-page .admin-delete-button svg {
+  width: 13px;
+  height: 13px;
+}
+
+.admin-users-page .admin-delete-button:hover:not(:disabled) {
+  border-color: #e6b6bc;
+  background: #fff5f6;
+  color: #b83232;
+}
+
+.admin-users-page .admin-delete-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.admin-users-page .admin-user-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.admin-users-page .admin-delete-user-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid #efc8cd;
+  border-radius: 8px;
+  background: #fff6f7;
+  color: #b83232;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.admin-users-page .admin-delete-user-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.admin-users-page .admin-delete-user-btn:hover:not(:disabled) {
+  border-color: #e3a2ab;
+  background: #ffecee;
+}
+
+.admin-users-page .admin-delete-user-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* The confirmation dialog's two choices. */
+.admin-users-page .admin-danger-choice .admin-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-right: 8px;
+}
+
+.admin-users-page .admin-danger-choice .admin-choice input {
+  accent-color: #b83232;
+}
+
+.admin-users-page .admin-danger-choice .admin-muted-copy {
+  margin: 4px 0 14px;
+}
+
 /* dark mode */
 html[data-theme="dark"] .admin-users-page .admin-detail-list > div {
   background: var(--admin-surface-2, #17233a);
+}
+
+html[data-theme="dark"] .admin-users-page .admin-delete-button:hover:not(:disabled),
+html[data-theme="dark"] .admin-users-page .admin-delete-user-btn {
+  border-color: rgba(239, 63, 103, 0.4);
+  background: rgba(239, 63, 103, 0.12);
+  color: #ff9fb2;
 }

@@ -183,15 +183,30 @@ function toPublicProduct(row) {
     id: row.id,
     name: row.name,
     category: row.category,
+    categoryLabel: row.category_label || row.category,
     imageUrl: row.image_url || "",
     description: row.description || "",
     price: round2(row.price),
+    compareAtPrice: round2(row.compare_at_price || 0),
+    features: safeFeatures(row.features),
+    deliveryMethod: row.delivery_method || "instant",
+    deliveryInstructions: row.delivery_instructions || "",
+    featured: Boolean(row.featured),
     stock,
     availability: stockStatusOf(stock, row.status),
     soldCount: Number(row.sold_count || 0),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+function safeFeatures(value) {
+  try {
+    const parsed = JSON.parse(value || "[]");
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)) : [];
+  } catch {
+    return [];
+  }
 }
 
 function toAdminProduct(row) {
@@ -209,6 +224,7 @@ function toAdminProduct(row) {
 /** Shared aggregate columns for a product row. */
 const PRODUCT_COLUMNS = `
   p.*,
+  (SELECT label FROM marketplace_categories c WHERE c.id = p.category) AS category_label,
   (SELECT COUNT(*) FROM marketplace_stock s
      WHERE s.product_id = p.id AND s.status = 'available') AS stock,
   (SELECT COUNT(*) FROM marketplace_stock s
@@ -719,7 +735,12 @@ export function listPublicProducts({
   category = "",
   availability = "",
 } = {}) {
-  const rows = db.prepare(`SELECT ${PRODUCT_COLUMNS} FROM marketplace_products p`).all();
+  const rows = db
+    .prepare(
+      `SELECT ${PRODUCT_COLUMNS} FROM marketplace_products p
+        WHERE p.publication = 'published'`,
+    )
+    .all();
   const q = String(search || "")
     .trim()
     .toLowerCase();
@@ -752,10 +773,10 @@ export function listPublicProducts({
   const matches = (item) => {
     if (q) {
       const haystack =
-        `${item.name} ${item.description} ${item.category} ${categoryLabel}`.toLowerCase();
+        `${item.name} ${item.description} ${item.category} ${item.categoryLabel || categoryLabel}`.toLowerCase();
       if (!haystack.includes(q)) return false;
     }
-    if (CATEGORY_IDS.has(category) && item.category !== category) return false;
+    if (category && item.category !== category) return false;
     if (availability === "in_stock" && item.stock <= 0) return false;
     if (availability === "low_stock" && item.availability !== "low_stock")
       return false;
@@ -766,6 +787,8 @@ export function listPublicProducts({
 
   const visible = rows
     .map(toPublicProduct)
+    // Drafts are admin work-in-progress and disabled products are hidden from
+    // buyers; only published, active products reach the storefront.
     .filter((item) => item.availability !== "disabled")
     .map((item) => ({
       ...item,
@@ -776,11 +799,28 @@ export function listPublicProducts({
   return {
     items: visible,
     matches: visible.filter(matches).length,
-    categories: MARKETPLACE_CATEGORIES.map((c) => ({
-      ...c,
-      count: visible.filter((item) => item.category === c.id).length,
-    })),
+    categories: listPublicCategoryOptions(visible),
   };
+}
+
+/**
+ * Category chips for the storefront.
+ *
+ * Admin-created categories come from `marketplace_categories`; the built-in
+ * list is used only as a fallback when that table is somehow empty.
+ */
+function listPublicCategoryOptions(visible) {
+  const stored = db
+    .prepare(
+      "SELECT id, label FROM marketplace_categories ORDER BY sort_order ASC, label ASC",
+    )
+    .all();
+  const source = stored.length ? stored : MARKETPLACE_CATEGORIES;
+  return source.map((entry) => ({
+    id: entry.id,
+    label: entry.label,
+    count: visible.filter((item) => item.category === entry.id).length,
+  }));
 }
 
 /** One product for the details screen, plus related products. */
@@ -793,11 +833,13 @@ export function getPublicProduct(id) {
   if (!row) return null;
   const product = toPublicProduct(row);
   if (product.availability === "disabled") return null;
+  if (row.publication && row.publication !== "published") return null;
 
   const related = db
     .prepare(
       `SELECT ${PRODUCT_COLUMNS} FROM marketplace_products p
-        WHERE p.id != ? AND p.status = 'active' AND p.category = ?
+        WHERE p.id != ? AND p.status = 'active' AND p.publication = 'published'
+          AND p.category = ?
         ORDER BY sold_count DESC, p.created_at DESC LIMIT 6`,
     )
     .all(id, row.category)
@@ -816,6 +858,8 @@ function summarisePurchase(row) {
     category: row.category,
     amount: round2(row.amount),
     deliveryStatus: row.delivery_status,
+    paymentStatus: row.payment_status || "paid",
+    refundReference: row.refund_reference || "",
     createdAt: row.created_at,
   };
 }
@@ -870,6 +914,13 @@ export const purchaseProduct = db.transaction(
         409,
         "UNAVAILABLE",
         "This product is no longer available for purchase.",
+      );
+    }
+    if (product.publication && product.publication !== "published") {
+      throw new MarketplaceError(
+        409,
+        "UNAVAILABLE",
+        "This product is not on sale yet.",
       );
     }
 
@@ -949,9 +1000,9 @@ export const purchaseProduct = db.transaction(
     db.prepare(
       `INSERT INTO marketplace_purchases
          (id, reference, user_id, product_id, stock_id, product_name, category,
-          amount, delivery_status, idempotency_key, created_at)
+          amount, delivery_status, idempotency_key, created_at, payment_status)
        VALUES (@id, @reference, @userId, @productId, @stockId, @productName,
-               @category, @amount, 'delivered', @key, @now)`,
+               @category, @amount, 'delivered', @key, @now, 'paid')`,
     ).run({
       id: purchaseId,
       reference,
@@ -991,9 +1042,11 @@ export function listPurchasesForUser(userId, { limit = 100, offset = 0 } = {}) {
     .get(userId).n;
   const rows = db
     .prepare(
-      `SELECT mp.*, p.image_url
+      `SELECT mp.*, p.image_url, p.delivery_instructions, p.delivery_method,
+              c.label AS category_label
          FROM marketplace_purchases mp
          LEFT JOIN marketplace_products p ON p.id = mp.product_id
+         LEFT JOIN marketplace_categories c ON c.id = mp.category
         WHERE mp.user_id = ?
         ORDER BY mp.created_at DESC
         LIMIT ? OFFSET ?`,
@@ -1008,6 +1061,9 @@ export function listPurchasesForUser(userId, { limit = 100, offset = 0 } = {}) {
     items: rows.map((row) => ({
       ...summarisePurchase(row),
       imageUrl: row.image_url || "",
+      categoryLabel: row.category_label || row.category,
+      deliveryMethod: row.delivery_method || "instant",
+      deliveryInstructions: row.delivery_instructions || "",
     })),
   };
 }

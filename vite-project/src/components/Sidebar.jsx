@@ -12,6 +12,8 @@ import {
   FiLogOut,
   FiX,
   FiSettings,
+  FiShoppingBag,
+  FiPackage,
 } from "react-icons/fi";
 import { NavLink, useNavigate } from "react-router-dom";
 import { clearAuthUser } from "../auth/authStorage";
@@ -21,6 +23,8 @@ import "../CSS/dashboard/components/Sidebar.css";
 const mainItems = [
   ["Home", "/dashboard", FiGrid],
   ["Buy", "/buy", FiSmartphone],
+  ["Active Logs", "/active-logs", FiShoppingBag],
+  ["My Purchases", "/my-purchases", FiPackage],
   ["My Numbers", "/my-numbers", FiCreditCard],
   ["Transactions", "/transactions", FiRepeat],
   ["Profile", "/profile", FiUser],
@@ -30,7 +34,7 @@ const moreItems = [
   ["Deposit", "/deposit", FiCreditCard],
   ["Notifications", "/notifications", FiBell],
   ["Help Center", "/help-center", FiHelpCircle],
-  ["Active Logs", "/active-logs", FiMessageSquare],
+  ["Active SMS", "/active-sms", FiMessageSquare],
   ["Security", "/security", FiShield],
 ];
 
@@ -104,6 +108,7 @@ function Sidebar({ isOpen, onClose }) {
             <div className="brand-text">
               <span className="brand-name-dark">Panda </span>
               <span className="brand-name-blue">Numbers</span>
+              <small className="brand-tagline">Digital Marketplace</small>
             </div>
           </NavLink>
           <button
@@ -117,6 +122,7 @@ function Sidebar({ isOpen, onClose }) {
 
         {/* NAVIGATION ITEMS */}
         <nav className="dashboard-nav" aria-label="Dashboard navigation">
+          <span className="dashboard-nav-label">MAIN MENU</span>
           <div className="nav-group">{renderItems(mainItems)}</div>
 
           <span className="dashboard-nav-label">MORE</span>

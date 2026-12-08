@@ -1,0 +1,47 @@
+== US: 813 keys, 0 services with >1 voucher
+  facebook: {"0":"812"}
+  telegram: {"0":"914"}
+  whatsapp: {"0":"947"}
+  instagram: {"0":"725"}
+  sample multi: []
+  voucher distribution: [["0",813]]
+
+== GB: 813 keys, 0 services with >1 voucher
+  facebook: {"0":"865"}
+  telegram: {"0":"966"}
+  whatsapp: {"0":"437"}
+  instagram: {"0":"710"}
+  sample multi: []
+  voucher distribution: [["0",813]]
+
+== NG: 813 keys, 0 services with >1 voucher
+  facebook: {"0":"372"}
+  telegram: {"0":"749"}
+  whatsapp: {"0":"363"}
+  instagram: {"0":"569"}
+  sample multi: []
+  voucher distribution: [["0",813]]
+
+== CA: 813 keys, 0 services with >1 voucher
+  facebook: {"0":"710"}
+  telegram: {"0":"733"}
+  whatsapp: {"0":"645"}
+  instagram: {"0":"693"}
+  sample multi: []
+  voucher distribution: [["0",813]]
+
+== DE: 813 keys, 0 services with >1 voucher
+  facebook: {"0":"642"}
+  telegram: {"0":"497"}
+  whatsapp: {"0":"915"}
+  instagram: {"0":"783"}
+  sample multi: []
+  voucher distribution: [["0",813]]
+
+== IN: 0 keys, 0 services with >1 voucher
+  facebook: undefined
+  telegram: undefined
+  whatsapp: undefined
+  instagram: undefined
+  sample multi: []
+  voucher distribution: []

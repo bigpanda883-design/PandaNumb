@@ -68,3 +68,120 @@
     font-size: 10px;
   }
 }
+/* ---- Transactions: detail row, reference, expander ----------------------- */
+.admin-transactions-page .txn-ref {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  letter-spacing: -0.2px;
+}
+
+.admin-transactions-page .admin-table tbody tr {
+  cursor: pointer;
+}
+
+.admin-transactions-page .admin-table tbody tr.is-open td {
+  background: var(--admin-blue-soft, #edf4ff);
+}
+
+.admin-transactions-page .txn-expand {
+  width: 26px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--admin-line, #edf1f7);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--admin-muted, #7c899e);
+  cursor: pointer;
+  transition: transform 0.18s ease, color 0.18s ease;
+}
+
+.admin-transactions-page .txn-expand svg {
+  width: 13px;
+  height: 13px;
+}
+
+.admin-transactions-page tr.is-open .txn-expand {
+  transform: rotate(180deg);
+  color: var(--admin-blue, #1767ff);
+}
+
+.admin-transactions-page .admin-type-tag.is-credit {
+  color: #0f7a52;
+}
+.admin-transactions-page .admin-type-tag.is-debit {
+  color: #b03a46;
+}
+
+.admin-transactions-page .txn-detail-row > td {
+  padding: 0 !important;
+  background: var(--admin-surface-3, #f9fbfd);
+}
+
+.admin-transactions-page .txn-detail {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--admin-line, #edf1f7);
+  animation: adminFadeUp 0.22s ease both;
+}
+
+.admin-transactions-page .txn-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 16px;
+  margin: 0;
+}
+
+.admin-transactions-page .txn-detail dl > div.is-wide {
+  grid-column: 1 / -1;
+}
+
+.admin-transactions-page .txn-detail dt {
+  color: var(--admin-muted, #7c899e);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.admin-transactions-page .txn-detail dd {
+  margin: 3px 0 0;
+  color: var(--admin-ink, #172033);
+  font-size: 11px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.admin-transactions-page .txn-detail dd small {
+  display: block;
+  margin-top: 2px;
+  color: var(--admin-muted, #7c899e);
+  font-size: 9px;
+  font-weight: 500;
+}
+
+.admin-transactions-page .txn-detail dd.is-credit {
+  color: #0f7a52;
+}
+.admin-transactions-page .txn-detail dd.is-debit {
+  color: #b03a46;
+}
+
+.admin-transactions-page .txn-detail > .admin-ghost-button {
+  justify-self: start;
+}
+
+@media (max-width: 640px) {
+  .admin-transactions-page .txn-detail {
+    padding: 11px;
+  }
+}
+
+html[data-theme="dark"] .admin-transactions-page .txn-detail-row > td {
+  background: var(--admin-surface-2, #17233a);
+}
+
+html[data-theme="dark"] .admin-transactions-page .admin-table tbody tr.is-open td {
+  background: #14233d;
+}

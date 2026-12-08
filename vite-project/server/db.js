@@ -4,6 +4,7 @@ import crypto from "node:crypto";
 import Database from "better-sqlite3";
 
 import { applySellingPriceOverride } from "./priceOverrides.js";
+import { applyVoucherRuleReader } from "./pricing.js";
 
 const databaseDir = process.env.DATA_DIR
   ? path.resolve(process.env.DATA_DIR)
@@ -324,6 +325,30 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  -- Per-VOUCHER rules set by an administrator on the Numbers Inventory screen.
+  -- The provider still decides real stock; this table only decides what Panda
+  -- Number is WILLING to sell and at what price:
+  --   enabled      0 = never selected automatically or sold
+  --   priority     lower wins (preferred voucher = 0, alternatives higher)
+  --   price        explicit selling price for this voucher (null = automatic)
+  --   allow_auto   1 = may be chosen by the automatic failover even when it is
+  --                not a preferred voucher. Off for Telegram voucher 51, which
+  --                the operator explicitly excluded.
+  CREATE TABLE IF NOT EXISTS voucher_rules (
+    country_slug TEXT NOT NULL,
+    card_id TEXT NOT NULL,
+    variant_id TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    priority INTEGER NOT NULL DEFAULT 100,
+    price REAL,
+    allow_auto INTEGER NOT NULL DEFAULT 1,
+    note TEXT NOT NULL DEFAULT '',
+    updated_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (country_slug, card_id, variant_id)
+  );
+
   CREATE TABLE IF NOT EXISTS announcements (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -485,6 +510,44 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_virtual_accounts_pending
     ON virtual_accounts(provider, pending_ref)
     WHERE pending_ref IS NOT NULL;
+
+  -- Support tickets: what a customer sends in, and every reply on the thread.
+  -- Messages are plain text (never HTML) and the thread is kept append-only so
+  -- a resolved ticket still reads as a complete conversation.
+  CREATE TABLE IF NOT EXISTS support_tickets (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    message TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'general',
+    status TEXT NOT NULL DEFAULT 'pending',
+    priority TEXT NOT NULL DEFAULT 'normal',
+    last_reply_at TEXT,
+    last_reply_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_support_tickets_status
+    ON support_tickets(status, created_at DESC);
+
+  CREATE INDEX IF NOT EXISTS idx_support_tickets_user
+    ON support_tickets(user_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS support_messages (
+    id TEXT PRIMARY KEY,
+    ticket_id TEXT NOT NULL,
+    author_type TEXT NOT NULL DEFAULT 'customer',
+    author_id TEXT NOT NULL DEFAULT '',
+    author_name TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (ticket_id) REFERENCES support_tickets(id) ON DELETE CASCADE
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_support_messages_ticket
+    ON support_messages(ticket_id, created_at ASC);
 `);
 
 db.exec(
@@ -2518,22 +2581,49 @@ export function listTransactionsForAdmin({
     )
     .get(...params)?.c;
   return {
-    items: rows.map((row) => ({
-      id: row.id,
-      reference: row.reference || row.id,
-      type: row.kind === "credit" ? "Credit" : "Debit",
-      reason: row.reason,
-      title: `${
-        row.kind === "credit" ? "Credit" : "Debit"
-      } · ${String(row.reason || "wallet").replace(/_/g, " ")}`,
-      amount: Number(row.amount || 0),
-      balanceAfter: Number(row.balance_after || 0),
-      status: row.kind === "credit" ? "COMPLETED" : "COMPLETED",
-      createdAt: row.created_at,
-      userId: row.user_id,
-      customerName: row.user_name,
-      customerEmail: row.user_email,
-    })),
+    items: rows.map((row) => {
+      let metadata = {};
+      try {
+        metadata = JSON.parse(row.metadata || "{}");
+      } catch {
+        metadata = {};
+      }
+      const isMarketplace = metadata.kind === "marketplace";
+      const reason = String(row.reason || "wallet");
+      // The payment method is a factual description of how the money moved,
+      // taken from the ledger reason and metadata - never guessed.
+      const paymentMethod =
+        reason === "deposit"
+          ? "Bank transfer"
+          : isMarketplace
+            ? "Wallet balance"
+            : reason === "purchase"
+              ? "Wallet balance"
+              : "Wallet balance";
+      return {
+        id: row.id,
+        reference: row.reference || row.id,
+        type: row.kind === "credit" ? "Credit" : "Debit",
+        reason,
+        category: isMarketplace ? "Marketplace" : reason === "deposit" ? "Deposit" : "Number purchase",
+        title: `${row.kind === "credit" ? "Credit" : "Debit"} · ${reason.replace(
+          /_/g,
+          " ",
+        )}`,
+        description:
+          metadata.productName ||
+          metadata.serviceId ||
+          (reason === "deposit" ? "Bank transfer deposit" : "Wallet movement"),
+        paymentMethod,
+        amount: Number(row.amount || 0),
+        balanceAfter: Number(row.balance_after || 0),
+        status: "COMPLETED",
+        createdAt: row.created_at,
+        userId: row.user_id,
+        customerName: row.user_name,
+        customerEmail: row.user_email,
+      };
+    }),
     total: Number(total || 0),
     ...page,
   };
@@ -2984,6 +3074,146 @@ export function deletePriceOverride(countrySlug, cardId, variantId) {
   return result.changes > 0;
 }
 
+/* ---- Per-voucher rules (enable / prefer / price) ------------------------- */
+
+function normalizeVoucherRule(row) {
+  if (!row) return null;
+  return {
+    countrySlug: row.country_slug,
+    cardId: row.card_id,
+    variantId: row.variant_id,
+    enabled: Boolean(row.enabled),
+    priority: Number(row.priority || 0),
+    price: row.price == null ? null : Number(row.price),
+    allowAuto: Boolean(row.allow_auto),
+    note: row.note || "",
+    updatedBy: row.updated_by || "",
+    updatedAt: row.updated_at,
+  };
+}
+
+/** Every voucher rule, keyed "country|card|variant" (read on the price path). */
+export function getVoucherRuleMap() {
+  const map = new Map();
+  for (const row of db.prepare("SELECT * FROM voucher_rules").all()) {
+    map.set(
+      `${row.country_slug}|${row.card_id}|${row.variant_id}`,
+      normalizeVoucherRule(row),
+    );
+  }
+  return map;
+}
+
+export function listVoucherRules({ cardId = "" } = {}) {
+  const rows = cardId
+    ? db.prepare("SELECT * FROM voucher_rules WHERE card_id = ?").all(cardId)
+    : db.prepare("SELECT * FROM voucher_rules").all();
+  return rows.map(normalizeVoucherRule);
+}
+
+/**
+ * Create or update one voucher rule. Only the fields present in `patch` are
+ * changed, so the admin screen can flip `enabled` without resetting a price.
+ */
+export function upsertVoucherRule({
+  countrySlug,
+  cardId,
+  variantId,
+  enabled,
+  priority,
+  price,
+  allowAuto,
+  note,
+  updatedBy = "",
+}) {
+  const now = nowIso();
+  const current = db
+    .prepare(
+      `SELECT * FROM voucher_rules
+        WHERE country_slug = ? AND card_id = ? AND variant_id = ?`,
+    )
+    .get(countrySlug, cardId, variantId);
+
+  const next = {
+    enabled:
+      enabled === undefined ? (current ? current.enabled : 1) : enabled ? 1 : 0,
+    priority:
+      priority === undefined
+        ? current
+          ? current.priority
+          : 100
+        : Math.trunc(Number(priority) || 0),
+    price:
+      price === undefined
+        ? current
+          ? current.price
+          : null
+        : price === null || price === ""
+          ? null
+          : Number(price),
+    allowAuto:
+      allowAuto === undefined
+        ? current
+          ? current.allow_auto
+          : 1
+        : allowAuto
+          ? 1
+          : 0,
+    note: note === undefined ? (current ? current.note : "") : String(note),
+  };
+
+  db.prepare(
+    `INSERT INTO voucher_rules
+       (country_slug, card_id, variant_id, enabled, priority, price,
+        allow_auto, note, updated_by, created_at, updated_at)
+     VALUES (@countrySlug, @cardId, @variantId, @enabled, @priority, @price,
+             @allowAuto, @note, @updatedBy, @now, @now)
+     ON CONFLICT(country_slug, card_id, variant_id) DO UPDATE SET
+       enabled = excluded.enabled,
+       priority = excluded.priority,
+       price = excluded.price,
+       allow_auto = excluded.allow_auto,
+       note = excluded.note,
+       updated_by = excluded.updated_by,
+       updated_at = excluded.updated_at`,
+  ).run({
+    countrySlug,
+    cardId,
+    variantId,
+    enabled: next.enabled,
+    priority: next.priority,
+    price: next.price,
+    allowAuto: next.allowAuto,
+    note: next.note,
+    updatedBy,
+    now,
+  });
+
+  return normalizeVoucherRule(
+    db
+      .prepare(
+        `SELECT * FROM voucher_rules
+          WHERE country_slug = ? AND card_id = ? AND variant_id = ?`,
+      )
+      .get(countrySlug, cardId, variantId),
+  );
+}
+
+export function deleteVoucherRule(countrySlug, cardId, variantId) {
+  return (
+    db
+      .prepare(
+        `DELETE FROM voucher_rules
+          WHERE country_slug = ? AND card_id = ? AND variant_id = ?`,
+      )
+      .run(countrySlug, cardId, variantId).changes > 0
+  );
+}
+
+// Registered here (not imported by pricing.js) for the same cycle-free reason
+// as applySellingPriceOverride above.
+applyVoucherRuleReader(getVoucherRuleMap);
+
 /* ---- Service availability ----------------------------------------------- */
 
 export function getServiceAvailability() {
@@ -3308,6 +3538,7 @@ export function listActivityLogs({
   search = "",
   actorId = "",
   action = "",
+  actionPrefix = "",
   status = "",
   from = "",
   to = "",
@@ -3334,6 +3565,12 @@ export function listActivityLogs({
   if (action) {
     clauses.push("action = ?");
     params.push(String(action));
+  }
+  if (actionPrefix) {
+    // Whole-category filters (every login, every purchase) without listing each
+    // action id. The prefix is escaped so it can only ever match a literal.
+    clauses.push("action LIKE ? ESCAPE '\\'");
+    params.push(`${String(actionPrefix).replace(/[%_\\]/g, (m) => `\\${m}`)}.%`);
   }
   if (status) {
     clauses.push("status = ?");
@@ -3368,7 +3605,10 @@ export function getActivityLogStats() {
          COUNT(*) AS total,
          SUM(CASE WHEN actor_type = 'staff' THEN 1 ELSE 0 END) AS staff,
          SUM(CASE WHEN actor_type = 'admin' THEN 1 ELSE 0 END) AS admin,
-         SUM(CASE WHEN action LIKE 'security.%' OR action LIKE 'auth.%' THEN 1 ELSE 0 END) AS security
+         SUM(CASE WHEN actor_type = 'customer' THEN 1 ELSE 0 END) AS customer,
+         SUM(CASE WHEN action LIKE 'security.%' OR action LIKE 'auth.%' THEN 1 ELSE 0 END) AS security,
+         SUM(CASE WHEN action LIKE 'login.%' THEN 1 ELSE 0 END) AS logins,
+         SUM(CASE WHEN action LIKE 'purchase.%' THEN 1 ELSE 0 END) AS purchases
        FROM activity_logs`,
     )
     .get();
@@ -3376,7 +3616,10 @@ export function getActivityLogStats() {
     total: Number(row?.total || 0),
     admin: Number(row?.admin || 0),
     staff: Number(row?.staff || 0),
+    customer: Number(row?.customer || 0),
     security: Number(row?.security || 0),
+    logins: Number(row?.logins || 0),
+    purchases: Number(row?.purchases || 0),
   };
 }
 
@@ -3390,4 +3633,619 @@ export function listActivityActors() {
     )
     .all()
     .map((row) => ({ id: row.id, name: row.name || row.id, count: Number(row.count) }));
+}
+/* ---- Admin dashboard analytics -------------------------------------------
+ *
+ * Every figure below is computed from real rows. Two rules matter:
+ *
+ *   1. TOTAL REVENUE counts a completed CUSTOMER PURCHASE exactly once.
+ *      A number order is a debit in wallet_ledger (reference = activation id)
+ *      and a marketplace order is a debit in wallet_ledger (reference = the
+ *      order reference) PLUS a row in marketplace_purchases for the same
+ *      reference. Summing both sources would count a marketplace sale twice,
+ *      so the ledger debit is the single source of truth and the marketplace
+ *      rows only supply the product/category detail for the chart.
+ *   2. Only successful rows are counted: a ledger debit is written only after
+ *      the money actually left the wallet, and marketplace rows that were
+ *      refunded are excluded outright.
+ */
+
+/** Ledger reasons that represent money a customer spent in the shop.
+ *
+ * Both the number shop and the Active Logs marketplace debit the wallet with
+ * LEDGER_REASONS.PURCHASE; the marketplace's own purchase row carries
+ * `kind: "marketplace"` in the ledger metadata, which is what separates the
+ * two for reporting. A marketplace sale therefore appears ONCE here - counting
+ * marketplace_purchases as well would double it.
+ */
+const REVENUE_REASONS = [LEDGER_REASONS.PURCHASE];
+
+/** Statuses that are explicitly NOT revenue (kept for the label filter). */
+const NON_REVENUE_STATUSES = new Set([
+  "PENDING",
+  "FAILED",
+  "CANCELLED",
+  "REFUNDED",
+]);
+
+function roundedMoney(value) {
+  return Math.round(Number(value || 0) * 100) / 100;
+}
+
+/** YYYY-MM-DD in the server's local timezone (see toLocalDayKey below). */
+function dayKey(value) {
+  const date = new Date(value || 0);
+  if (Number.isNaN(date.getTime())) return null;
+  return toLocalDayKey(date);
+}
+
+/**
+ * YYYY-MM-DD in the SERVER'S local timezone.
+ *
+ * Not `toISOString().slice(0,10)`: that converts to UTC first, so at UTC+1 the
+ * bucket for "3 Dec" carried the key 2026-12-02 and every bar on the chart sat
+ * one day to the left of its own label.
+ */
+function toLocalDayKey(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+/** Local calendar days (server timezone), oldest first, ending today. */
+function buildDayWindow(days = 7) {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return Array.from({ length: days }, (_, index) => {
+    const day = new Date(today);
+    day.setDate(today.getDate() - (days - 1 - index));
+    return {
+      key: toLocalDayKey(day),
+      iso: day.toISOString(),
+      label: day.toLocaleDateString("en-GB", { weekday: "short" }),
+      date: day.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+      }),
+    };
+  });
+}
+
+/**
+ * Revenue rows: every completed customer purchase, newest first.
+ * `filter.includeRefunds=false` (the default) drops refunded orders.
+ */
+export function listRevenueRows({ includeRefunds = false } = {}) {
+  const placeholders = REVENUE_REASONS.map(() => "?").join(", ");
+  const rows = db
+    .prepare(
+      `SELECT wallet_ledger.id, wallet_ledger.user_id, wallet_ledger.amount,
+              wallet_ledger.reason, wallet_ledger.reference,
+              wallet_ledger.metadata, wallet_ledger.created_at,
+              users.name AS user_name, users.email AS user_email
+         FROM wallet_ledger
+         JOIN users ON users.id = wallet_ledger.user_id
+        WHERE wallet_ledger.kind = 'debit'
+          AND wallet_ledger.reason IN (${placeholders})`,
+    )
+    .all(...REVENUE_REASONS);
+
+  let refundedReferences = new Set();
+  try {
+    refundedReferences = new Set(
+      db
+        .prepare(
+          `SELECT reference FROM marketplace_purchases
+            WHERE payment_status = 'refunded'`,
+        )
+        .all()
+        .map((row) => row.reference),
+    );
+  } catch {
+    // marketplace_purchases is created by marketplace.js; its absence simply
+    // means there is nothing refunded to exclude.
+  }
+
+  const seen = new Set();
+  const items = [];
+  for (const row of rows) {
+    // The ledger's UNIQUE(user_id, reference, reason) already prevents a
+    // duplicate debit, but de-duplicating here means a legacy double-post can
+    // never inflate the headline figure.
+    const key = `${row.user_id}:${row.reference || row.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const refunded = refundedReferences.has(row.reference);
+    if (refunded && !includeRefunds) continue;
+
+    let metadata = {};
+    try {
+      metadata = JSON.parse(row.metadata || "{}");
+    } catch {
+      metadata = {};
+    }
+
+    items.push({
+      id: row.id,
+      reference: row.reference || row.id,
+      amount: roundedMoney(row.amount),
+      type:
+        metadata.kind === "marketplace" || metadata.productId
+          ? "Marketplace"
+          : "Number",
+      status: refunded ? "REFUNDED" : "COMPLETED",
+      userId: row.user_id,
+      customerName: row.user_name || "Customer",
+      customerEmail: row.user_email || "",
+      productName: metadata.productName || metadata.serviceId || "",
+      createdAt: row.created_at,
+    });
+  }
+
+  return items;
+}
+
+/**
+ * One read that feeds the whole Admin overview: KPIs, the revenue trend and
+ * the recent-activity list. Every number is derived from the database.
+ */
+export function getAdminDashboardAnalytics({ days = 14 } = {}) {
+  const revenueRows = listRevenueRows();
+  const windowDays = Math.min(Math.max(Number(days) || 14, 1), 90);
+  const window = buildDayWindow(windowDays);
+  const byKey = new Map(
+    window.map((entry) => [
+      entry.key,
+      { ...entry, amount: 0, count: 0 },
+    ]),
+  );
+
+  let totalRevenue = 0;
+  let numberRevenue = 0;
+  let marketplaceRevenue = 0;
+  const todayKey = window[window.length - 1].key;
+  let purchasesToday = 0;
+  let revenueToday = 0;
+
+  for (const item of revenueRows) {
+    totalRevenue += item.amount;
+    if (item.type === "Marketplace") marketplaceRevenue += item.amount;
+    else numberRevenue += item.amount;
+
+    const key = dayKey(item.createdAt);
+    if (key === todayKey) {
+      purchasesToday += 1;
+      revenueToday += item.amount;
+    }
+    const bucket = key ? byKey.get(key) : null;
+    if (bucket) {
+      bucket.amount = roundedMoney(bucket.amount + item.amount);
+      bucket.count += 1;
+    }
+  }
+
+  const newUsersByDay = new Map();
+  for (const row of db
+    .prepare("SELECT created_at FROM users")
+    .all()) {
+    const key = dayKey(row.created_at);
+    if (!key) continue;
+    newUsersByDay.set(key, (newUsersByDay.get(key) || 0) + 1);
+  }
+
+  const series = window.map((entry) => {
+    const bucket = byKey.get(entry.key);
+    return {
+      date: entry.key,
+      label: entry.label,
+      dateLabel: entry.date,
+      iso: entry.iso,
+      revenue: roundedMoney(bucket?.amount || 0),
+      purchases: bucket?.count || 0,
+      newUsers: newUsersByDay.get(entry.key) || 0,
+    };
+  });
+
+  const presence = getPresenceSummary();
+  const totals = db
+    .prepare(
+      `SELECT
+         COUNT(*) AS users,
+         COALESCE(SUM(wallet_balance), 0) AS liabilities
+       FROM users`,
+    )
+    .get();
+
+  const completedPurchases = revenueRows.length;
+
+  return {
+    revenue: {
+      total: roundedMoney(totalRevenue),
+      currency: "NGN",
+      completedPurchases,
+      numberRevenue: roundedMoney(numberRevenue),
+      marketplaceRevenue: roundedMoney(marketplaceRevenue),
+      today: roundedMoney(revenueToday),
+      excludedStatuses: [...NON_REVENUE_STATUSES],
+    },
+    users: {
+      total: Number(totals?.users || 0),
+      online: presence.online,
+      offline: presence.offline,
+    },
+    purchases: {
+      total: completedPurchases,
+      today: purchasesToday,
+    },
+    liabilities: roundedMoney(totals?.liabilities || 0),
+    series,
+    recentTransactions: revenueRows.slice(0, 8),
+    checkedAt: nowIso(),
+  };
+}
+
+/* ---- User administration: deactivate / delete ---------------------------- */
+
+/**
+ * An account is protected from deletion when removing it would lock the
+ * platform out of its own console. The caller (the route) also checks that the
+ * operator is not targeting themselves; this guard covers the "last admin"
+ * case that no single operator can see from the UI.
+ */
+export function countActiveStaff(excludeUserId = "") {
+  const placeholders = STAFF_ROLES.map(() => "?").join(", ");
+  return Number(
+    db
+      .prepare(
+        `SELECT COUNT(*) AS c FROM users
+          WHERE role IN (${placeholders}) AND id <> ?`,
+      )
+      .get(...STAFF_ROLES, String(excludeUserId || ""))?.c || 0,
+  );
+}
+
+/**
+ * Roles allowed into the admin console. Declared here (and re-exported) so the
+ * database layer can protect the last administrator without importing the
+ * Express app and creating a cycle.
+ */
+export const STAFF_ROLES = [
+  "super_admin",
+  "admin",
+  "finance_manager",
+  "support_agent",
+  "inventory_manager",
+];
+
+export function isStaffRole(role) {
+  return STAFF_ROLES.includes(String(role || "").toLowerCase());
+}
+
+/**
+ * Delete a customer account and everything that belongs to it.
+ *
+ * Users' child tables mostly declare ON DELETE CASCADE, but activity_logs and
+ * support_messages are intentional history and are removed explicitly here so
+ * no orphan row survives pointing at a user that no longer exists. The whole
+ * operation is one transaction: either the account is gone with its data, or
+ * nothing changed.
+ */
+export const deleteUserAccount = db.transaction((userId) => {
+  const user = db.prepare("SELECT id, email, role FROM users WHERE id = ?").get(userId);
+  if (!user) return { deleted: false, reason: "NOT_FOUND" };
+
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM notifications WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM support_messages WHERE ticket_id IN (SELECT id FROM support_tickets WHERE user_id = ?)").run(userId);
+  db.prepare("DELETE FROM support_tickets WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM wallet_ledger WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM deposits WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM payments WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM virtual_accounts WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM email_verification_codes WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM password_reset_codes WHERE user_id = ?").run(userId);
+  db.prepare("DELETE FROM password_reset_tokens WHERE user_id = ?").run(userId);
+  try {
+    db.prepare("DELETE FROM marketplace_purchases WHERE user_id = ?").run(userId);
+  } catch {
+    // Marketplace tables may not exist in an older database.
+  }
+  const removed = db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+  return { deleted: removed.changes === 1, email: user.email, role: user.role };
+});
+
+/* ---- Admin password change ------------------------------------------------
+ *
+ * Kept separate from a customer password change on purpose: an administrator
+ * stays signed in on the SAME session (no redirect to the user side), and only
+ * the other devices are signed out. Returns null when the current password is
+ * wrong so the route can answer 401 without leaking whether the account exists.
+ */
+export function changeAdminPassword({ userId, currentPasswordHash, newPasswordHash }) {
+  const user = db.prepare("SELECT id, password_hash FROM users WHERE id = ?").get(userId);
+  if (!user) return null;
+  if (currentPasswordHash !== null && currentPasswordHash !== user.password_hash) {
+    return null;
+  }
+  db.prepare("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?").run(
+    newPasswordHash,
+    nowIso(),
+    userId,
+  );
+  return { id: user.id };
+}
+
+/** Delete every session for this user EXCEPT the one making the request. */
+export function deleteOtherSessionsForUser(userId, keepSessionId) {
+  return db
+    .prepare("DELETE FROM sessions WHERE user_id = ? AND id <> ?")
+    .run(userId, String(keepSessionId || "")).changes;
+}
+
+/* ---- Notifications: read + delete --------------------------------------- */
+
+export function getNotificationForUser(userId, notificationId) {
+  const row = db
+    .prepare("SELECT * FROM notifications WHERE id = ? AND user_id = ?")
+    .get(String(notificationId), userId);
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    body: row.body,
+    type: row.type,
+    read: Boolean(row.read_at),
+    readAt: row.read_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function deleteNotificationForUser(userId, notificationId) {
+  return (
+    db
+      .prepare("DELETE FROM notifications WHERE id = ? AND user_id = ?")
+      .run(String(notificationId), userId).changes > 0
+  );
+}
+
+/** A notification created for one customer (support replies, notices). */
+export function createUserNotification({
+  userId,
+  title,
+  body,
+  type = "announcement",
+  announcementId = null,
+}) {
+  const id = crypto.randomUUID();
+  db.prepare(
+    `INSERT INTO notifications
+       (id, user_id, announcement_id, title, body, type, read_at, created_at)
+     VALUES (@id, @userId, @announcementId, @title, @body, @type, NULL, @now)`,
+  ).run({
+    id,
+    userId,
+    announcementId,
+    title: String(title || "").slice(0, 200),
+    body: String(body || "").slice(0, 5000),
+    type,
+    now: nowIso(),
+  });
+  return id;
+}
+
+/* ---- Support tickets ---------------------------------------------------- */
+
+export const SUPPORT_STATUSES = ["pending", "in_progress", "resolved"];
+const SUPPORT_STATUS_LABELS = {
+  pending: "Pending",
+  in_progress: "In progress",
+  resolved: "Resolved",
+};
+
+function normaliseTicket(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    userId: row.user_id,
+    subject: row.subject,
+    message: row.message,
+    category: row.category,
+    status: row.status,
+    statusLabel: SUPPORT_STATUS_LABELS[row.status] || row.status,
+    priority: row.priority,
+    customerName: row.user_name || "Customer",
+    customerEmail: row.user_email || "",
+    lastReplyAt: row.last_reply_at,
+    lastReplyBy: row.last_reply_by,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    replyCount: Number(row.reply_count || 0),
+  };
+}
+
+export const createSupportTicket = db.transaction(
+  ({ userId, subject, message, category = "general" }) => {
+    const id = crypto.randomUUID();
+    const now = nowIso();
+    const user = db.prepare("SELECT name FROM users WHERE id = ?").get(userId);
+    db.prepare(
+      `INSERT INTO support_tickets
+         (id, user_id, subject, message, category, status, priority,
+          created_at, updated_at)
+       VALUES (@id, @userId, @subject, @message, @category, 'pending', 'normal',
+               @now, @now)`,
+    ).run({ id, userId, subject, message, category, now });
+    db.prepare(
+      `INSERT INTO support_messages
+         (id, ticket_id, author_type, author_id, author_name, body, created_at)
+       VALUES (@id, @ticketId, 'customer', @userId, @name, @body, @now)`,
+    ).run({
+      id: crypto.randomUUID(),
+      ticketId: id,
+      userId,
+      name: user?.name || "Customer",
+      body: message,
+      now,
+    });
+    return getSupportTicket(id);
+  },
+);
+
+export function getSupportTicket(ticketId) {
+  const row = db
+    .prepare(
+      `SELECT support_tickets.*, users.name AS user_name, users.email AS user_email,
+              (SELECT COUNT(*) FROM support_messages sm
+                WHERE sm.ticket_id = support_tickets.id
+                  AND sm.author_type <> 'customer') AS reply_count
+         FROM support_tickets
+         LEFT JOIN users ON users.id = support_tickets.user_id
+        WHERE support_tickets.id = ?`,
+    )
+    .get(String(ticketId));
+  if (!row) return null;
+  const messages = db
+    .prepare(
+      `SELECT id, author_type, author_name, body, created_at
+         FROM support_messages WHERE ticket_id = ?
+        ORDER BY created_at ASC, rowid ASC`,
+    )
+    .all(String(ticketId))
+    .map((message) => ({
+      id: message.id,
+      authorType: message.author_type,
+      authorName: message.author_name,
+      body: message.body,
+      createdAt: message.created_at,
+    }));
+  return { ...normaliseTicket(row), messages };
+}
+
+export function listSupportTickets({
+  search = "",
+  status = "",
+  limit = 50,
+  offset = 0,
+} = {}) {
+  const page = boundedPage({ limit, offset });
+  const clauses = [];
+  const params = [];
+  const needle = String(search || "").trim().toLowerCase();
+  if (needle) {
+    clauses.push(
+      `(instr(lower(support_tickets.subject), ?) > 0
+        OR instr(lower(support_tickets.message), ?) > 0
+        OR instr(lower(users.name), ?) > 0
+        OR instr(lower(users.email), ?) > 0
+        OR instr(lower(support_tickets.id), ?) > 0)`,
+    );
+    params.push(needle, needle, needle, needle, needle);
+  }
+  if (status && SUPPORT_STATUSES.includes(status)) {
+    clauses.push("support_tickets.status = ?");
+    params.push(status);
+  }
+  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const rows = db
+    .prepare(
+      `SELECT support_tickets.*, users.name AS user_name, users.email AS user_email,
+              (SELECT COUNT(*) FROM support_messages sm
+                WHERE sm.ticket_id = support_tickets.id
+                  AND sm.author_type <> 'customer') AS reply_count
+         FROM support_tickets
+         LEFT JOIN users ON users.id = support_tickets.user_id
+        ${where}
+        ORDER BY CASE support_tickets.status
+                   WHEN 'pending' THEN 0
+                   WHEN 'in_progress' THEN 1
+                   ELSE 2 END,
+                 support_tickets.updated_at DESC
+        LIMIT ? OFFSET ?`,
+    )
+    .all(...params, page.limit, page.offset);
+  const total = db
+    .prepare(
+      `SELECT COUNT(*) AS c FROM support_tickets
+         LEFT JOIN users ON users.id = support_tickets.user_id ${where}`,
+    )
+    .get(...params)?.c;
+  const counts = db
+    .prepare(
+      `SELECT status, COUNT(*) AS c FROM support_tickets GROUP BY status`,
+    )
+    .all();
+  const byStatus = Object.fromEntries(SUPPORT_STATUSES.map((id) => [id, 0]));
+  counts.forEach((row) => {
+    if (row.status in byStatus) byStatus[row.status] = Number(row.c);
+  });
+  return {
+    items: rows.map(normaliseTicket),
+    total: Number(total || 0),
+    counts: byStatus,
+    ...page,
+  };
+}
+
+export const replyToSupportTicket = db.transaction(
+  ({ ticketId, actor, body, status }) => {
+    const ticket = db
+      .prepare("SELECT * FROM support_tickets WHERE id = ?")
+      .get(String(ticketId));
+    if (!ticket) return null;
+    const now = nowIso();
+    db.prepare(
+      `INSERT INTO support_messages
+         (id, ticket_id, author_type, author_id, author_name, body, created_at)
+       VALUES (@id, @ticketId, 'staff', @actorId, @actorName, @body, @now)`,
+    ).run({
+      id: crypto.randomUUID(),
+      ticketId: String(ticketId),
+      actorId: String(actor?.id || ""),
+      actorName: String(actor?.name || "Support"),
+      body: String(body),
+      now,
+    });
+    const nextStatus =
+      status && SUPPORT_STATUSES.includes(status)
+        ? status
+        : ticket.status === "pending"
+          ? "in_progress"
+          : ticket.status;
+    db.prepare(
+      `UPDATE support_tickets
+          SET status = ?, last_reply_at = ?, last_reply_by = ?, updated_at = ?
+        WHERE id = ?`,
+    ).run(nextStatus, now, String(actor?.name || "Support"), now, String(ticketId));
+    return getSupportTicket(ticketId);
+  },
+);
+
+export function setSupportTicketStatus({ ticketId, status }) {
+  if (!SUPPORT_STATUSES.includes(status)) return null;
+  const result = db
+    .prepare("UPDATE support_tickets SET status = ?, updated_at = ? WHERE id = ?")
+    .run(status, nowIso(), String(ticketId));
+  if (result.changes !== 1) return null;
+  return getSupportTicket(ticketId);
+}
+
+/** A customer's own tickets, newest activity first. */
+export function listSupportTicketsForUser(userId) {
+  return db
+    .prepare(
+      `SELECT * FROM support_tickets WHERE user_id = ?
+        ORDER BY updated_at DESC LIMIT 100`,
+    )
+    .all(userId)
+    .map((row) =>
+      normaliseTicket({ ...row, user_name: "", user_email: "" }),
+    );
+}
+
+export function getSupportTicketForUser(userId, ticketId) {
+  const ticket = getSupportTicket(ticketId);
+  if (!ticket || ticket.userId !== userId) return null;
+  return ticket;
 }

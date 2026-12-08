@@ -1,0 +1,20 @@
+== USA Facebook sellable order
+["virtual28:₦1800(stock 37892)","virtual51:₦1600(stock 19573)","virtual63:₦1600(stock 21)"]
+
+== telegram sellable order
+["virtual8:₦2000(stock 1227)","virtual28:₦2500(stock 59553)","virtual63:₦2200(stock 94)"]
+
+== telegram customer asks for 51
+["virtual51:₦2600(stock 35470)","virtual8:₦2000(stock 1227)","virtual28:₦2500(stock 59553)","virtual63:₦2200(stock 94)"]
+
+== whatsapp sellable order
+["virtual8:₦2500(stock 31265)","virtual63:₦5500(stock 16)","virtual28:₦5600(stock 14911)"]
+
+== usa telegram vouchers
+[{"id":"virtual28","stock":59553,"cost":1823},{"id":"virtual51","stock":35470,"cost":1843},{"id":"virtual58","stock":0,"cost":11875},{"id":"virtual63","stock":94,"cost":1340},{"id":"virtual8","stock":1227,"cost":1575}]
+
+== usa whatsapp vouchers
+[{"id":"virtual28","stock":14911,"cost":3938},{"id":"virtual51","stock":0,"cost":1838},{"id":"virtual58","stock":0,"cost":13513},{"id":"virtual63","stock":16,"cost":3870},{"id":"virtual8","stock":31265,"cost":1741}]
+
+== usa facebook vouchers
+[{"id":"virtual28","stock":37892,"cost":1331},{"id":"virtual51","stock":19573,"cost":1229},{"id":"virtual58","stock":0,"cost":3072},{"id":"virtual63","stock":21,"cost":1229},{"id":"virtual8","stock":0,"cost":1024}]
