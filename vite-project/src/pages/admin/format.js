@@ -12,6 +12,16 @@ export function formatNaira(value) {
   return `₦${number.toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
 }
 
+/** Naira with two decimals, e.g. ₦12,000.00 - the revenue figure format. */
+export function formatRevenue(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "₦0.00";
+  return `₦${number.toLocaleString("en-NG", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+}
+
 export function formatNumber(value) {
   const number = Number(value);
   if (!Number.isFinite(number)) return "—";

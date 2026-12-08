@@ -113,9 +113,9 @@ function HelpCenter() {
             <FiMail className="help-card-icon" />
           </div>
           <h3>Email Support</h3>
-          <p className="help-card-contact">Bigpanda883@gmail.com</p>
+          <p className="help-card-contact">Pandanumbersms@gmail.com</p>
           <a
-            href="mailto:Bigpanda883@gmail.com"
+            href="mailto:Pandanumbersms@gmail.com"
             className="help-btn secondary-btn"
           >
             Email Support

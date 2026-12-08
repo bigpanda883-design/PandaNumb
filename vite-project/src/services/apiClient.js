@@ -571,6 +571,7 @@ export async function fetchAdminActivityLogs(options = {}) {
       search: options.search,
       actorId: options.actorId,
       action: options.action,
+      actionPrefix: options.actionPrefix,
       status: options.status,
       from: options.from,
       to: options.to,
@@ -663,6 +664,318 @@ export async function markAllNotificationsReadOnServer() {
   return apiRequest("/api/notifications/read-all", {
     method: "POST",
     operation: "mark all notifications read",
+    headers: authHeaders(),
+  });
+}
+
+/* ---- Active Logs marketplace -------------------------------------------
+ * Digital products (WhatsApp / Telegram / ... accounts and other authorized
+ * products) with REAL inventory held by the server. The browser never decides
+ * a price or a stock level: it sends what it wants to buy and the server
+ * answers with the authoritative order, or a real error.
+ *
+ *   GET    /api/marketplace/categories            -> { categories[] }
+ *   GET    /api/marketplace/products              -> { items[], matches, categories[] }
+ *   GET    /api/marketplace/products/:id          -> { product, related[] }
+ *   POST   /api/marketplace/purchase              -> { purchase, balance, replayed }
+ *   GET    /api/marketplace/my-purchases          -> { total, items[] }
+ *   GET    /api/marketplace/my-purchases/:id/access -> { reference, accessDetails }
+ *
+ *   Admin:
+ *   GET    /api/admin/marketplace/products        -> { items[], total, summary }
+ *   POST   /api/admin/marketplace/products        -> { product }
+ *   PUT    /api/admin/marketplace/products/:id    -> { product }
+ *   POST   /api/admin/marketplace/products/:id/stock -> { product }
+ *   DELETE /api/admin/marketplace/products/:id    -> { removed, disabled, message }
+ *   GET    /api/admin/marketplace/purchases       -> { total, items[] }
+ */
+
+/** The authorized product categories (WhatsApp, Telegram, ...). */
+export async function fetchMarketplaceCategories({ signal } = {}) {
+  return apiRequest("/api/marketplace/categories", {
+    signal,
+    operation: "load product categories",
+  });
+}
+
+/** Public marketplace filters: search text, category id and availability. */
+export async function fetchMarketplaceProducts(
+  { search, category, availability, signal } = {},
+) {
+  return apiRequest(
+    `/api/marketplace/products${queryString({ search, category, availability })}`,
+    { signal, operation: "load the product marketplace" },
+  );
+}
+
+export async function fetchMarketplaceProduct(id, { signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/products/${encodeURIComponent(id)}`,
+    { signal, operation: "load this product" },
+  );
+}
+
+/**
+ * Buy one unit with the wallet.
+ *
+ * `idempotencyKey` is generated once per purchase ATTEMPT by the caller. If the
+ * request is retried (or the button double-tapped) the server replays the
+ * original order instead of charging a second time.
+ */
+export async function purchaseMarketplaceProduct(
+  { productId, idempotencyKey },
+  { signal } = {},
+) {
+  return apiRequest("/api/marketplace/purchase", {
+    method: "POST",
+    signal,
+    operation: "purchase this product",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify({ productId, idempotencyKey }),
+  });
+}
+
+/** The signed-in user's own purchases. Never contains access details. */
+export async function fetchMyMarketplacePurchases(
+  { limit = 100, offset = 0, signal } = {},
+) {
+  return apiRequest(
+    `/api/marketplace/my-purchases${queryString({ limit, offset })}`,
+    { signal, operation: "load your purchases", headers: authHeaders() },
+  );
+}
+
+/**
+ * Access details for ONE owned purchase, decrypted server-side on demand.
+ * A purchase that belongs to somebody else answers 404, not 403.
+ */
+export async function revealMarketplacePurchaseAccess(
+  purchaseId,
+  { signal } = {},
+) {
+  return apiRequest(
+    `/api/marketplace/my-purchases/${encodeURIComponent(purchaseId)}/access`,
+    { signal, operation: "open your access details", headers: authHeaders() },
+  );
+}
+
+/* ---- Admin: product management ----------------------------------------- */
+
+export async function fetchAdminMarketplaceProducts(options = {}) {
+  return apiRequest(
+    `/api/admin/marketplace/products${queryString({
+      search: options.search,
+      category: options.category,
+      status: options.status,
+      limit: options.limit,
+      offset: options.offset,
+    })}`,
+    {
+      signal: options.signal,
+      operation: "load Active Logs products",
+      headers: authHeaders(),
+    },
+  );
+}
+
+/** Create (no id) or update (with id) a product. */
+export async function saveAdminMarketplaceProduct(payload) {
+  const { id, ...body } = payload;
+  return apiRequest(
+    id
+      ? `/api/admin/marketplace/products/${encodeURIComponent(id)}`
+      : "/api/admin/marketplace/products",
+    {
+      method: id ? "PUT" : "POST",
+      operation: id ? "update this product" : "create this product",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+/** Add deliverable units to a product (one access-detail line per unit). */
+export async function addAdminMarketplaceStock(id, accessDetails) {
+  return apiRequest(
+    `/api/admin/marketplace/products/${encodeURIComponent(id)}/stock`,
+    {
+      method: "POST",
+      operation: "add stock to this product",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ accessDetails }),
+    },
+  );
+}
+
+/**
+ * Delete a product. The server refuses to erase sales history: a product that
+ * already sold is disabled instead, and the response says which happened.
+ */
+export async function deleteAdminMarketplaceProduct(id) {
+  return apiRequest(
+    `/api/admin/marketplace/products/${encodeURIComponent(id)}`,
+    {
+      method: "DELETE",
+      operation: "delete this product",
+      headers: authHeaders(),
+    },
+  );
+}
+
+export async function fetchAdminMarketplacePurchases(options = {}) {
+  return apiRequest(
+    `/api/admin/marketplace/purchases${queryString({
+      search: options.search,
+      limit: options.limit,
+      offset: options.offset,
+    })}`,
+    {
+      signal: options.signal,
+      operation: "load marketplace purchase history",
+      headers: authHeaders(),
+    },
+  );
+}
+/* ---- Admin dashboard analytics ------------------------------------------ */
+
+/**
+ * One read for the whole Overview: revenue (completed purchases only), user
+ * counts, today's purchases, the daily series and recent transactions.
+ */
+export async function fetchAdminAnalytics({ days = 14, signal } = {}) {
+  return apiRequest(`/api/admin/dashboard/analytics${queryString({ days })}`, {
+    signal,
+    operation: "load dashboard analytics",
+    headers: authHeaders(),
+  });
+}
+
+/* ---- Admin user administration ------------------------------------------ */
+
+/**
+ * `mode: "delete"` removes the account and its records; `mode: "deactivate"`
+ * signs the customer out everywhere but keeps the account. The server refuses
+ * to touch staff accounts and the operator's own account.
+ */
+export async function deleteAdminUser(userId, { mode = "delete" } = {}) {
+  return apiRequest(
+    `/api/admin/users/${encodeURIComponent(userId)}${queryString({ mode })}`,
+    {
+      method: "DELETE",
+      operation: mode === "delete" ? "delete this account" : "deactivate this account",
+      headers: authHeaders(),
+    },
+  );
+}
+
+/* ---- Admin password ------------------------------------------------------ */
+
+/**
+ * Change the signed-in administrator's password. Keeps this session (so the
+ * console stays open) and signs out other devices. Never navigates anywhere.
+ */
+export async function changeAdminPassword({
+  currentPassword,
+  newPassword,
+  confirmPassword,
+}) {
+  return apiRequest("/api/admin/settings/password", {
+    method: "POST",
+    operation: "change administrator password",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+  });
+}
+
+/* ---- Support desk -------------------------------------------------------- */
+
+export async function fetchAdminSupportTickets(options = {}) {
+  return apiRequest(
+    `/api/admin/support/tickets${queryString({
+      search: options.search,
+      status: options.status,
+      limit: options.limit,
+      offset: options.offset,
+    })}`,
+    {
+      signal: options.signal,
+      operation: "load support tickets",
+      headers: authHeaders(),
+    },
+  );
+}
+
+export async function fetchAdminSupportTicket(ticketId, { signal } = {}) {
+  const payload = await apiRequest(
+    `/api/admin/support/tickets/${encodeURIComponent(ticketId)}`,
+    { signal, operation: "load this ticket", headers: authHeaders() },
+  );
+  return payload?.ticket || null;
+}
+
+export async function replyToSupportTicket(ticketId, { body, status }) {
+  return apiRequest(
+    `/api/admin/support/tickets/${encodeURIComponent(ticketId)}/replies`,
+    {
+      method: "POST",
+      operation: "send a support reply",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ body, status }),
+    },
+  );
+}
+
+export async function setSupportTicketStatus(ticketId, status) {
+  return apiRequest(
+    `/api/admin/support/tickets/${encodeURIComponent(ticketId)}`,
+    {
+      method: "PATCH",
+      operation: "update ticket status",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    },
+  );
+}
+
+/* ---- Customer support (their own tickets) ------------------------------- */
+
+export async function fetchMySupportTickets({ signal } = {}) {
+  const payload = await apiRequest("/api/support/tickets", {
+    signal,
+    operation: "load your tickets",
+    headers: authHeaders(),
+  });
+  return payload?.tickets || [];
+}
+
+export async function createSupportTicket({ subject, message, category }) {
+  const payload = await apiRequest("/api/support/tickets", {
+    method: "POST",
+    operation: "open a support ticket",
+    headers: { ...authHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify({ subject, message, category }),
+  });
+  return payload?.ticket || null;
+}
+
+/* ---- Notifications: detail + delete ------------------------------------- */
+
+export async function fetchNotification(id, { signal } = {}) {
+  const payload = await apiRequest(
+    `/api/notifications/${encodeURIComponent(id)}`,
+    { signal, operation: "load this notification", headers: authHeaders() },
+  );
+  return payload?.notification || null;
+}
+
+export async function deleteNotificationOnServer(id) {
+  return apiRequest(`/api/notifications/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    operation: "delete this notification",
     headers: authHeaders(),
   });
 }

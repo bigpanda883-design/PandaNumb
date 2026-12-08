@@ -3,6 +3,7 @@ import {
   FiCheckCircle,
   FiCreditCard,
   FiEye,
+  FiKey,
   FiLock,
   FiMonitor,
   FiSave,
@@ -12,6 +13,7 @@ import {
   FiXCircle,
 } from "react-icons/fi";
 import {
+  changeAdminPassword,
   endOtherSessions,
   endSession,
   fetchAdminSettings,
@@ -386,16 +388,7 @@ function SecuritySection({ settings, onNotice }) {
         </div>
       </header>
 
-      <div className="admin-settings-block">
-        <h3>Change password</h3>
-        <p className="admin-muted-copy">
-          For your protection, passwords are changed on the Security page of
-          your own account, where the current password is verified.
-        </p>
-        <a className="admin-ghost-button" href="/security">
-          Open password settings
-        </a>
-      </div>
+      <ChangePasswordBlock onNotice={onNotice} />
 
       <div className="admin-settings-block">
         <h3>Two-factor authentication</h3>
@@ -452,6 +445,165 @@ function SecuritySection({ settings, onNotice }) {
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * Administrator password change.
+ *
+ * Lives INSIDE the admin console and never navigates: the passwords are checked
+ * and re-hashed on the server, the operator stays signed in on this session,
+ * and only the other devices are signed out. Nothing here touches the customer
+ * security page, which is where administrators used to be sent by mistake.
+ */
+function ChangePasswordBlock({ onNotice }) {
+  const [form, setForm] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [show, setShow] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const setField = (key, value) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setFieldErrors((current) =>
+      current[key] ? { ...current, [key]: "" } : current,
+    );
+  };
+
+  // Mirrors the server's rule so a mistake is explained before a round-trip.
+  const validate = () => {
+    const found = {};
+    if (!form.currentPassword)
+      found.currentPassword = "Enter your current password.";
+    if (!form.newPassword) found.newPassword = "Enter a new password.";
+    else if (
+      !/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/.test(
+        form.newPassword,
+      )
+    ) {
+      found.newPassword =
+        "Use at least 8 characters with upper and lower case, a number and a symbol.";
+    } else if (form.newPassword === form.currentPassword) {
+      found.newPassword = "Choose a password different from your current one.";
+    }
+    if (form.newPassword !== form.confirmPassword) {
+      found.confirmPassword = "The two passwords do not match.";
+    }
+    return found;
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const found = validate();
+    setFieldErrors(found);
+    if (Object.keys(found).length) return;
+
+    setSaving(true);
+    try {
+      const result = await changeAdminPassword(form);
+      setForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
+      onNotice({
+        tone: "success",
+        message:
+          result?.message ||
+          "Your password was changed. You are still signed in here.",
+      });
+    } catch (error) {
+      onNotice({
+        tone: "error",
+        message: error?.message || "The password could not be changed.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="admin-settings-block">
+      <h3>
+        <FiKey /> Change password
+      </h3>
+      <p className="admin-muted-copy">
+        You stay signed in to the admin console after changing it; other devices
+        are signed out.
+      </p>
+      <form className="admin-form" onSubmit={submit} noValidate>
+        <label className="admin-field">
+          <span>Current password</span>
+          <input
+            type={show ? "text" : "password"}
+            value={form.currentPassword}
+            onChange={(event) => setField("currentPassword", event.target.value)}
+            autoComplete="current-password"
+            aria-invalid={Boolean(fieldErrors.currentPassword)}
+          />
+          {fieldErrors.currentPassword ? (
+            <small className="admin-field-error">
+              {fieldErrors.currentPassword}
+            </small>
+          ) : null}
+        </label>
+
+        <label className="admin-field">
+          <span>New password</span>
+          <input
+            type={show ? "text" : "password"}
+            value={form.newPassword}
+            onChange={(event) => setField("newPassword", event.target.value)}
+            autoComplete="new-password"
+            aria-invalid={Boolean(fieldErrors.newPassword)}
+          />
+          {fieldErrors.newPassword ? (
+            <small className="admin-field-error">{fieldErrors.newPassword}</small>
+          ) : (
+            <small className="admin-field-hint">
+              8+ characters with upper and lower case, a number and a symbol.
+            </small>
+          )}
+        </label>
+
+        <label className="admin-field">
+          <span>Confirm new password</span>
+          <input
+            type={show ? "text" : "password"}
+            value={form.confirmPassword}
+            onChange={(event) => setField("confirmPassword", event.target.value)}
+            autoComplete="new-password"
+            aria-invalid={Boolean(fieldErrors.confirmPassword)}
+          />
+          {fieldErrors.confirmPassword ? (
+            <small className="admin-field-error">
+              {fieldErrors.confirmPassword}
+            </small>
+          ) : null}
+        </label>
+
+        <label className="admin-toggle-row">
+          <span>
+            <strong>Show passwords</strong>
+            <small>Temporarily reveal what you are typing.</small>
+          </span>
+          <input
+            type="checkbox"
+            checked={show}
+            onChange={(event) => setShow(event.target.checked)}
+          />
+        </label>
+
+        <div className="admin-form-actions">
+          <button
+            type="submit"
+            className="admin-action-button"
+            disabled={saving}
+          >
+            <FiSave /> {saving ? "Saving…" : "Update password"}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

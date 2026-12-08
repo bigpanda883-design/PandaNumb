@@ -1,34 +1,163 @@
 /**
  * Transactions - /admin/transactions
  *
- * Data comes from fetchAdminTransactions (unchanged endpoint). Styling:
- * admin/admin.css (shared) + admin/AdminTransactions.css (page scoped).
+ * Every wallet movement (a customer purchase or a confirmed deposit) from the
+ * append-only ledger, so the figures here always match what the money actually
+ * did. Search, type and date filters run on top of the real records; the row
+ * expands into a detail panel with the reference, amount, method and status.
  */
-import { FiActivity, FiRefreshCw } from "react-icons/fi";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  FiActivity,
+  FiArrowDownLeft,
+  FiArrowUpRight,
+  FiChevronDown,
+  FiRefreshCw,
+  FiSearch,
+  FiX,
+} from "react-icons/fi";
 import { fetchAdminTransactions } from "../../services/apiClient";
-import useAsyncResource from "../../hooks/useAsyncResource";
-import { formatDate, formatNaira, formatNumber } from "./format";
+import { formatDate, formatNaira, formatNumber, formatRevenue } from "./format";
 import { EmptyState, ErrorState, LoadingState, StatCard } from "./adminUi";
 import "../../CSS/dashboard/admin/admin.css";
 import "../../CSS/dashboard/admin/AdminTransactions.css";
 
-const CREDIT_TYPES = ["deposit", "refund", "credit", "bonus"];
-const DEBIT_TYPES = ["purchase", "debit", "withdrawal", "charge"];
+const TYPE_FILTERS = [
+  { id: "", label: "All types" },
+  { id: "credit", label: "Credits (deposits)" },
+  { id: "debit", label: "Debits (purchases)" },
+];
+
+const PAGE_SIZE = 50;
 
 function directionOf(item) {
-  const type = String(item.type || "").toLowerCase();
-  if (CREDIT_TYPES.includes(type)) return "credit";
-  if (DEBIT_TYPES.includes(type)) return "debit";
-  return "";
+  return String(item.type || "").toLowerCase() === "credit"
+    ? "credit"
+    : "debit";
+}
+
+function StatusTag({ status }) {
+  const tone =
+    String(status).toUpperCase() === "COMPLETED" ? "is-success" : "is-info";
+  return (
+    <span className={`admin-status-tag ${tone}`}>
+      {String(status || "").toUpperCase() || "—"}
+    </span>
+  );
+}
+
+function TransactionDetail({ item, onClose }) {
+  const direction = directionOf(item);
+  return (
+    <div className="txn-detail" role="region" aria-label="Transaction details">
+      <dl>
+        <div>
+          <dt>Reference</dt>
+          <dd>
+            <code>{item.reference}</code>
+          </dd>
+        </div>
+        <div>
+          <dt>Customer</dt>
+          <dd>
+            {item.customerName || "Customer"}
+            <small>{item.customerEmail || "No email on file"}</small>
+          </dd>
+        </div>
+        <div>
+          <dt>Amount</dt>
+          <dd className={direction === "credit" ? "is-credit" : "is-debit"}>
+            {direction === "credit" ? "+" : "−"}
+            {formatRevenue(item.amount)}
+          </dd>
+        </div>
+        <div>
+          <dt>Type</dt>
+          <dd>{item.category || item.type}</dd>
+        </div>
+        <div>
+          <dt>Payment method</dt>
+          <dd>{item.paymentMethod || "Wallet balance"}</dd>
+        </div>
+        <div>
+          <dt>Status</dt>
+          <dd>
+            <StatusTag status={item.status} />
+          </dd>
+        </div>
+        <div>
+          <dt>Date</dt>
+          <dd>{formatDate(item.createdAt)}</dd>
+        </div>
+        <div>
+          <dt>Balance after</dt>
+          <dd>{formatNaira(item.balanceAfter)}</dd>
+        </div>
+        <div className="is-wide">
+          <dt>Description</dt>
+          <dd>{item.description || item.title || "—"}</dd>
+        </div>
+      </dl>
+      <button type="button" className="admin-ghost-button" onClick={onClose}>
+        <FiX /> Close
+      </button>
+    </div>
+  );
 }
 
 function TransactionsPage() {
-  const { loading, error, data, refresh } = useAsyncResource(() =>
-    fetchAdminTransactions({ limit: 50, offset: 0 }),
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [type, setType] = useState("");
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [openId, setOpenId] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
+  const requestRef = useRef(0);
+
+  // Search is sent to the server so it covers the whole ledger, not the page.
+  useEffect(() => {
+    if (search === query) return undefined;
+    const timer = setTimeout(() => setQuery(search.trim()), 320);
+    return () => clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
+    const id = requestRef.current + 1;
+    requestRef.current = id;
+    Promise.resolve()
+      .then(() => setLoading(true))
+      .then(() => fetchAdminTransactions({ search: query, limit: PAGE_SIZE }))
+      .then((payload) => {
+        if (requestRef.current !== id) return;
+        setData(payload);
+        setError("");
+      })
+      .catch((loadError) => {
+        if (requestRef.current !== id) return;
+        setError(loadError?.message || "Transactions could not be loaded.");
+      })
+      .finally(() => {
+        if (requestRef.current === id) setLoading(false);
+      });
+  }, [query, reloadKey]);
+
+  const items = useMemo(() => data?.items || [], [data]);
+  const total = data?.total ?? items.length;
+
+  const visible = useMemo(
+    () => (type ? items.filter((item) => directionOf(item) === type) : items),
+    [items, type],
   );
 
-  const items = data?.items || [];
-  const total = data?.total ?? items.length;
   const credited = items
     .filter((item) => directionOf(item) === "credit")
     .reduce((sum, item) => sum + Number(item.amount || 0), 0);
@@ -36,19 +165,25 @@ function TransactionsPage() {
     .filter((item) => directionOf(item) === "debit")
     .reduce((sum, item) => sum + Number(item.amount || 0), 0);
 
+  const refresh = useCallback(() => setReloadKey((value) => value + 1), []);
+
   return (
     <div className="admin-page-body admin-transactions-page">
       <div className="admin-stat-grid">
-        <StatCard icon={FiActivity} label="Transactions" value={total} />
         <StatCard
           icon={FiActivity}
-          label="Credits (latest 50)"
+          label="Transactions"
+          value={formatNumber(total)}
+        />
+        <StatCard
+          icon={FiArrowDownLeft}
+          label="Credits (latest page)"
           value={formatNaira(credited)}
           tone="green"
         />
         <StatCard
-          icon={FiActivity}
-          label="Debits (latest 50)"
+          icon={FiArrowUpRight}
+          label="Debits (latest page)"
           value={formatNaira(debited)}
           tone="red"
         />
@@ -65,9 +200,18 @@ function TransactionsPage() {
         <header className="admin-panel-head">
           <div>
             <h2>Transactions</h2>
-            <p>{total} wallet transaction(s).</p>
+            <p>{formatNumber(total)} wallet transaction(s) recorded.</p>
           </div>
           <div className="admin-panel-tools">
+            <label className="admin-search">
+              <FiSearch />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search reference, customer or type"
+                aria-label="Search transactions"
+              />
+            </label>
             <button
               type="button"
               className={`admin-ghost-button${loading ? " is-busy" : ""}`}
@@ -79,65 +223,115 @@ function TransactionsPage() {
           </div>
         </header>
 
+        <div
+          className="admin-filter-row"
+          role="group"
+          aria-label="Transaction type"
+        >
+          {TYPE_FILTERS.map((filter) => (
+            <button
+              key={filter.id || "all"}
+              type="button"
+              className={`admin-chip${type === filter.id ? " active" : ""}`}
+              aria-pressed={type === filter.id}
+              onClick={() => setType(filter.id)}
+            >
+              {filter.label}
+            </button>
+          ))}
+        </div>
+
         {error ? (
           <ErrorState message={error} onRetry={refresh} />
         ) : loading && !data ? (
           <LoadingState label="Loading transactions…" />
-        ) : items.length === 0 ? (
+        ) : visible.length === 0 ? (
           <EmptyState
-            title="No transactions yet"
-            description="Wallet credits and debits will appear here."
+            title={
+              items.length
+                ? "No transactions match this filter"
+                : "No transactions yet"
+            }
+            description={
+              items.length
+                ? "Switch the type filter or clear the search."
+                : "Wallet credits and debits appear here as customers fund and spend."
+            }
           />
         ) : (
           <div className="admin-table-scroll">
             <table className="admin-table">
               <thead>
                 <tr>
-                  <th>Transaction</th>
+                  <th>Transaction ref</th>
                   <th>Customer</th>
                   <th>Type</th>
-                  <th>Amount</th>
+                  <th>Amount (₦)</th>
+                  <th>Method</th>
                   <th>Status</th>
                   <th>Date</th>
+                  <th aria-label="Details" />
                 </tr>
               </thead>
               <tbody>
-                {items.map((item, index) => {
+                {visible.map((item, index) => {
                   const direction = directionOf(item);
+                  const open = openId === item.id;
                   return (
-                    <tr
-                      key={item.id}
-                      className="admin-row-in"
-                      style={{ "--row-index": index }}
-                    >
-                      <td>
-                        <strong>{item.reference || item.id}</strong>
-                        <small>{item.title}</small>
-                      </td>
-                      <td>
-                        <strong>{item.customerName || "Customer"}</strong>
-                        <small>{item.customerEmail}</small>
-                      </td>
-                      <td>
-                        <span className="admin-type-tag">{item.type}</span>
-                      </td>
-                      <td
-                        className={`admin-amount${
-                          direction ? ` is-${direction}` : ""
-                        }`}
+                    <Fragment key={item.id}>
+                      <tr
+                        className={`admin-row-in${open ? " is-open" : ""}`}
+                        style={{ "--row-index": index }}
+                        onClick={() => setOpenId(open ? "" : item.id)}
                       >
-                        {direction === "debit"
-                          ? "−"
-                          : direction === "credit"
-                            ? "+"
-                            : ""}
-                        {formatNaira(item.amount)}
-                      </td>
-                      <td>
-                        <span className="admin-status-tag">{item.status}</span>
-                      </td>
-                      <td>{formatDate(item.createdAt)}</td>
-                    </tr>
+                        <td>
+                          <strong className="txn-ref">{item.reference}</strong>
+                          <small>{item.title}</small>
+                        </td>
+                        <td>
+                          <strong>{item.customerName || "Customer"}</strong>
+                          <small>{item.customerEmail}</small>
+                        </td>
+                        <td>
+                          <span className={`admin-type-tag is-${direction}`}>
+                            {item.category || item.type}
+                          </span>
+                        </td>
+                        <td className={`admin-amount is-${direction}`}>
+                          {direction === "credit" ? "+" : "−"}
+                          {formatRevenue(item.amount)}
+                        </td>
+                        <td>{item.paymentMethod || "Wallet"}</td>
+                        <td>
+                          <StatusTag status={item.status} />
+                        </td>
+                        <td>{formatDate(item.createdAt)}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="txn-expand"
+                            aria-expanded={open}
+                            aria-label={open ? "Hide details" : "Show details"}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOpenId(open ? "" : item.id);
+                            }}
+                          >
+                            <FiChevronDown />
+                          </button>
+                        </td>
+                      </tr>
+                      {open ? (
+                        <tr className="txn-detail-row">
+                          <td colSpan={8}>
+                            <TransactionDetail
+                              item={item}
+                              onClose={() => setOpenId("")}
+                            />
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -148,5 +342,7 @@ function TransactionsPage() {
     </div>
   );
 }
+
+/** A `<tr>` pair inside one <tbody>: React needs a key on the shared element. */
 
 export default TransactionsPage;

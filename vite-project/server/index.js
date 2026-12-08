@@ -79,6 +79,9 @@ import {
   listPriceOverrides,
   upsertPriceOverride,
   deletePriceOverride,
+  listVoucherRules,
+  upsertVoucherRule,
+  deleteVoucherRule,
   getServiceAvailability,
   setServiceAvailability,
   createAnnouncement,
@@ -96,6 +99,23 @@ import {
   listActivityLogs,
   getActivityLogStats,
   listActivityActors,
+  getAdminDashboardAnalytics,
+  deleteUserAccount,
+  countActiveStaff,
+  isStaffRole,
+  changeAdminPassword,
+  deleteOtherSessionsForUser,
+  getNotificationForUser,
+  deleteNotificationForUser,
+  createUserNotification,
+  createSupportTicket,
+  getSupportTicket,
+  listSupportTickets,
+  replyToSupportTicket,
+  setSupportTicketStatus,
+  listSupportTicketsForUser,
+  getSupportTicketForUser,
+  SUPPORT_STATUSES,
 } from "./db.js";
 import {
   RESET_CODE_TTL_MINUTES,
@@ -121,6 +141,15 @@ import {
 import smsProxyRouter from "./smsProxy.js";
 import smsRouter from "./smsRouter.js";
 import { reloadSellingPriceOverrides } from "./priceOverrides.js";
+import {
+  buildServiceInventory,
+  describeVouchers,
+  fetchProviderStock,
+  preferredVoucher,
+  providerIsoForSlug,
+  rankVoucherCandidates,
+} from "./voucherInventory.js";
+import { reloadVoucherRules } from "./pricing.js";
 import { getCountryEntry } from "../src/config/countryCatalog.js";
 import {
   describeConfig as describeNeuraPayConfig,
@@ -149,6 +178,22 @@ import {
 } from "./marketplace.js";
 import { assertMarketplaceKeysConfigured } from "./marketplaceSecrets.js";
 import {
+  addStockWithLog,
+  applyProductExtras,
+  createCategory,
+  deleteCategory,
+  getDeliveryHealth,
+  getMarketplaceAnalytics,
+  listCategoriesWithCounts,
+  listInventoryHistory,
+  listOrdersForAdmin,
+  publicCategories,
+  refundOrder,
+  renameCategory,
+  setProductStatus,
+  setPublication,
+} from "./marketplaceAdmin.js";
+import {
   BLOCKED_SERVICES,
   getBlockedReason,
   getCardTiers,
@@ -157,6 +202,7 @@ import {
   priceVariant,
   resolveCatalogueService,
   resolveTierKey,
+  roundSellingPriceUp,
   PRICE_TIERS,
   SELLABLE_SERVICES,
 } from "./pricing.js";
@@ -178,6 +224,7 @@ const resetRateMap = new Map();
 // requesting them. Keyed by "verify:<ip>:<email>".
 const resetCodeVerifyRateMap = new Map();
 const virtualAccountRateMap = new Map();
+const supportRateMap = new Map();
 const ADMIN_EMAILS = new Set(
   String(process.env.ADMIN_EMAILS || "")
     .split(",")
@@ -472,6 +519,34 @@ function recordAdminActivity(req, actor, details) {
   }
 }
 
+/**
+ * Record a CUSTOMER's own activity for the admin audit trail (login, logout,
+ * account creation, purchase, transaction outcome).
+ *
+ * Only descriptive facts are written: never a password, OTP, verification code,
+ * session token or private credential. Best-effort, like the admin version -
+ * an audit write must never fail the customer's real request.
+ */
+function recordCustomerActivity(req, actor, details) {
+  try {
+    recordActivity({
+      actor: {
+        id: actor?.id,
+        name: actor?.name || actor?.fullName || actor?.email || "Customer",
+        role: actor?.role || "customer",
+      },
+      actorType: "customer",
+      ipAddress: req ? clientIp(req) : "",
+      ...details,
+    });
+  } catch (error) {
+    console.warn(
+      "[audit] could not record customer activity:",
+      error?.message || error,
+    );
+  }
+}
+
 
 app.get("/api/health/detail", async (req, res) => {
   const pricing = getPricingConfig();
@@ -646,6 +721,14 @@ const registerHandler = async (req, res) => {
 
   sendWelcomeEmail({ email: user.email, name: user.name }).catch((error) => {
     console.error("[auth] welcome email error:", error?.message || error);
+  });
+
+  recordCustomerActivity(req, user, {
+    action: "account.created",
+    actionLabel: "Customer account created",
+    targetType: "user",
+    targetId: user.id,
+    targetLabel: user.email,
   });
 
   return res.status(201).json({
@@ -959,6 +1042,16 @@ app.post("/api/auth/login", async (req, res) => {
       action: "auth.login",
       actionLabel: "Administrator signed in",
       targetType: "session",
+      targetLabel: user.email,
+    });
+  } else {
+    // Customers get an audit row too - the Active Logs screen is meant to show
+    // real customer activity. No credential is recorded.
+    recordCustomerActivity(req, user, {
+      action: "login.succeeded",
+      actionLabel: "Customer signed in",
+      targetType: "user",
+      targetId: user.id,
       targetLabel: user.email,
     });
   }
@@ -1713,6 +1806,14 @@ app.post("/api/auth/logout", authMiddleware, (req, res) => {
       targetType: "session",
       targetLabel: req.user.email,
     });
+  } else {
+    recordCustomerActivity(req, req.user, {
+      action: "logout",
+      actionLabel: "Customer signed out",
+      targetType: "user",
+      targetId: req.user.id,
+      targetLabel: req.user.email,
+    });
   }
   deleteSessionByToken(req.token);
   return res.json({ ok: true, message: "Logged out successfully." });
@@ -1849,6 +1950,20 @@ function buildInventoryRows({ search = "", country = "", card = "", pageLimit = 
     ]),
   );
   const availability = getServiceAvailability();
+  const voucherRuleMap = new Map(
+    listVoucherRules().map((rule) => [
+      `${rule.countrySlug}|${rule.cardId}|${rule.variantId}`,
+      rule,
+    ]),
+  );
+  // Live provider pools captured by /api/admin/inventory/vouchers, so the
+  // screen can say "provider can issue" vs "catalogue only" per country.
+  const providerPoolBySlug = new Map();
+  for (const [slug, entry] of lastProviderStock.entries()) {
+    if (entry?.stock && Date.now() - entry.fetchedAt < 5 * 60 * 1000) {
+      providerPoolBySlug.set(slug, true);
+    }
+  }
   const rows = [];
 
   for (const [countrySlug, services] of Object.entries(payload)) {
@@ -1871,6 +1986,12 @@ function buildInventoryRows({ search = "", country = "", card = "", pageLimit = 
         if (!quote) continue;
 
         const override = overrideMap.get(`${countrySlug}|${cardId}|${variantId}`);
+        const voucherRule = voucherRuleMap.get(
+          `${countrySlug}|${cardId}|${variantId}`,
+        );
+        const voucherEnabled = voucherRule ? voucherRule.enabled !== false : true;
+        const allowAuto = voucherRule ? voucherRule.allowAuto !== false : true;
+        const providerLive = providerPoolBySlug.get(countrySlug) ?? null;
         const sellable = quote.status !== "below-min-profit";
         rows.push({
           id: `${countrySlug}:${cardId}:${variantId}`,
@@ -1889,12 +2010,25 @@ function buildInventoryRows({ search = "", country = "", card = "", pageLimit = 
           profit: sellable ? quote.profit : null,
           priceSource: quote.priceSource,
           priceNote: quote.note,
-          sellable: sellable && availability.get(cardId) !== false,
+          sellable:
+            sellable &&
+            availability.get(cardId) !== false &&
+            voucherEnabled &&
+            providerLive !== false,
           serviceEnabled: availability.get(cardId) !== false,
           serviceBlocked: quote.status === "below-min-profit",
           customPrice: Boolean(override),
-          updatedAt: override?.updatedAt || null,
-          updatedBy: override?.updatedBy || null,
+          // Per-voucher admin state (enable / preferred / auto-eligible).
+          voucherEnabled,
+          voucherPriority: voucherRule ? voucherRule.priority : 100,
+          voucherAllowAuto: allowAuto,
+          voucherPrice: voucherRule?.price ?? null,
+          voucherNote: voucherRule?.note || "",
+          // Whether the PROVIDER can issue for this service in this country
+          // right now (null = not checked for this country).
+          providerLive,
+          updatedAt: override?.updatedAt || voucherRule?.updatedAt || null,
+          updatedBy: override?.updatedBy || voucherRule?.updatedBy || null,
         });
       }
     }
@@ -1936,8 +2070,6 @@ function buildInventoryRows({ search = "", country = "", card = "", pageLimit = 
 }
 
 /** Country labels for inventory rows (the payload only carries slugs). */
-let countryLabels = Object.create(null);
-let countryFlags = Object.create(null);
 function refreshCountryLabels() {
   const built = buildCountryLabels(Object.keys(pricesCache.payload || {}));
   countryLabels = built.labels;
@@ -2017,6 +2149,181 @@ app.get("/api/admin/inventory/status", authMiddleware, adminMiddleware, (_req, r
   res.json(providerStatus()),
 );
 
+/**
+ * GET /api/admin/inventory/vouchers?country=&card=
+ *
+ * The live per-VOUCHER inventory for one country + service: real provider pool,
+ * each voucher's catalogue stock, provider cost, the customer selling price, and
+ * the operator's own enable/priority/auto rules. This is what makes the Numbers
+ * Inventory screen show the actual provider figures instead of a demo.
+ */
+app.get(
+  "/api/admin/inventory/vouchers",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    const countrySlug = String(req.query.country || "").trim();
+    const cardId = String(req.query.card || "").trim();
+    if (!countrySlug || !cardId) {
+      return fail(
+        res,
+        400,
+        "INVALID_INPUT",
+        "Choose a country and a service to inspect its vouchers.",
+      );
+    }
+    if (!pricesCache.payload) {
+      return fail(
+        res,
+        503,
+        "CATALOGUE_NOT_READY",
+        "The provider inventory is still loading. Try again in a moment.",
+      );
+    }
+
+    // Force a FRESH provider read: this screen is the operator's source of
+    // truth for what can be sold, so it must not show a cached answer as live.
+    serviceStockCache.delete(countrySlug);
+    const stockResult = await stockForCountry(countrySlug);
+    if (stockResult.error) {
+      return fail(
+        res,
+        stockResult.error.status,
+        stockResult.error.code,
+        stockResult.error.message,
+      );
+    }
+
+    const described = describeVouchers({
+      payload: pricesCache.payload,
+      stock: stockResult.stock,
+      countrySlug,
+      serviceId: cardId,
+      availability: getServiceAvailability(),
+    });
+
+    return res.json({
+      countrySlug,
+      countryName: countryLabels[countrySlug] || countrySlug,
+      cardId,
+      service: SELLABLE_SERVICES[cardId]?.displayName || cardId,
+      providerService: described.providerService,
+      providerId: stockResult.iso,
+      providerLive: described.pool ? described.pool.total > 0 : false,
+      providerPool: described.pool?.total ?? 0,
+      serviceEnabled: described.serviceEnabled,
+      updatedAt: new Date().toISOString(),
+      vouchers: described.vouchers.sort((a, b) => a.priority - b.priority),
+      provider: providerStatus(),
+    });
+  },
+);
+
+/**
+ * PUT /api/admin/inventory/voucher
+ *
+ * Set the operator rules for ONE voucher: enable/disable, priority (preferred
+ * before alternatives), whether the automatic failover may use it, and an
+ * explicit selling price. The provider's stock and cost are never written here.
+ */
+app.put(
+  "/api/admin/inventory/voucher",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const countrySlug = String(req.body.countrySlug || "").trim();
+    const cardId = String(req.body.cardId || "").trim();
+    const variantId = String(req.body.variantId || "").trim();
+    if (!countrySlug || !cardId || !variantId) {
+      return fail(
+        res,
+        400,
+        "INVALID_INPUT",
+        "Country, service and voucher are required.",
+      );
+    }
+    if (!SELLABLE_SERVICES[cardId]) {
+      return fail(res, 404, "UNKNOWN_SERVICE", "That service is not sold here.");
+    }
+
+    const patch = {};
+    if (req.body.enabled !== undefined) patch.enabled = Boolean(req.body.enabled);
+    if (req.body.allowAuto !== undefined)
+      patch.allowAuto = Boolean(req.body.allowAuto);
+    if (req.body.priority !== undefined) {
+      const priority = Number(req.body.priority);
+      if (!Number.isFinite(priority) || priority < 0 || priority > 10_000) {
+        return fail(res, 400, "INVALID_PRIORITY", "Priority must be 0 or higher.");
+      }
+      patch.priority = priority;
+    }
+    if (req.body.price !== undefined && req.body.price !== null && req.body.price !== "") {
+      const price = Number(req.body.price);
+      if (!Number.isFinite(price) || price <= 0) {
+        return fail(res, 400, "INVALID_PRICE", "Enter a price greater than zero.");
+      }
+      if (price > 10_000_000) {
+        return fail(res, 400, "PRICE_TOO_HIGH", "That price is above the maximum allowed.");
+      }
+      patch.price = Math.round(price);
+    } else if (req.body.price === null || req.body.price === "") {
+      patch.price = null;
+    }
+    if (req.body.note !== undefined) patch.note = String(req.body.note).slice(0, 300);
+
+    const saved = upsertVoucherRule({
+      countrySlug,
+      cardId,
+      variantId,
+      ...patch,
+      updatedBy: req.user.email || req.user.name || req.user.id,
+    });
+    reloadVoucherRules();
+
+    recordAdminActivity(req, req.user, {
+      action: "inventory.voucher_updated",
+      actionLabel: "Voucher rule updated",
+      targetType: "voucher",
+      targetId: `${countrySlug}:${cardId}:${variantId}`,
+      targetLabel: `${countryLabels[countrySlug] || countrySlug} · ${SELLABLE_SERVICES[cardId].displayName} · ${variantId}`,
+      detail: `enabled=${saved.enabled} priority=${saved.priority} auto=${saved.allowAuto} price=${
+        saved.price ?? "auto"
+      }.`,
+    });
+
+    return res.json({ ok: true, rule: saved });
+  },
+);
+
+/** DELETE /api/admin/inventory/voucher -> back to the default voucher rule. */
+app.delete(
+  "/api/admin/inventory/voucher",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const countrySlug = String(req.query.countrySlug || "").trim();
+    const cardId = String(req.query.cardId || "").trim();
+    const variantId = String(req.query.variantId || "").trim();
+    const removed = deleteVoucherRule(countrySlug, cardId, variantId);
+    if (!removed) {
+      return fail(res, 404, "NO_RULE", "This voucher already uses the default rule.");
+    }
+    reloadVoucherRules();
+    return res.json({ ok: true });
+  },
+);
+
+/** The rounding unit the automatic price uses (shown on the inventory screen). */
+app.get("/api/admin/inventory/pricing", authMiddleware, adminMiddleware, (_req, res) =>
+  res.json({
+    ...getPricingConfig(),
+    roundExamples: [1714, 1155, 2000].map((value) => ({
+      from: value,
+      to: roundSellingPriceUp(value),
+    })),
+  }),
+);
+
 app.post(
   "/api/admin/inventory/refresh",
   authMiddleware,
@@ -2024,6 +2331,9 @@ app.post(
   async (req, res) => {
     try {
       await loadPrices();
+      // Provider stock is separate from the catalogue: clear it too so the next
+      // read asks the provider again instead of reusing an earlier answer.
+      serviceStockCache.clear();
       refreshCountryLabels();
       recordAdminActivity(req, req.user, {
         action: "inventory.refreshed",
@@ -2514,6 +2824,7 @@ app.get("/api/admin/activity-logs", authMiddleware, adminMiddleware, (req, res) 
     search: querySearch(req),
     actorId: String(req.query.actorId || ""),
     action: String(req.query.action || ""),
+    actionPrefix: String(req.query.actionPrefix || ""),
     status: String(req.query.status || ""),
     from: String(req.query.from || ""),
     to: String(req.query.to || ""),
@@ -2560,11 +2871,17 @@ function readProductBody(req) {
     status: body.status,
     accessDetails: body.accessDetails,
     stock: body.stock,
+    compareAtPrice: body.compareAtPrice,
+    features: body.features,
+    deliveryMethod: body.deliveryMethod,
+    deliveryInstructions: body.deliveryInstructions,
+    featured: body.featured,
+    publication: body.publication,
   };
 }
 
 app.get("/api/marketplace/categories", (_req, res) => {
-  return res.json({ categories: listCategories() });
+  return res.json({ categories: publicCategories() });
 });
 
 /** Public catalogue. No price hint from the browser: prices come from here. */
@@ -2605,6 +2922,20 @@ app.post("/api/marketplace/purchase", authMiddleware, (req, res) => {
       productId,
       idempotencyKey,
     });
+    // A replayed request is the SAME order, not a second sale - log only the
+    // first, successful one so the audit trail never shows a double purchase.
+    if (!result.replayed) {
+      recordCustomerActivity(req, req.user, {
+        action: "purchase.marketplace",
+        actionLabel: "Marketplace product purchased",
+        targetType: "purchase",
+        targetId: result.purchase?.id,
+        targetLabel: result.purchase?.productName || productId,
+        detail: `${result.purchase?.category || "product"} bought for ₦${Number(
+          result.purchase?.amount || 0,
+        ).toLocaleString()} (ref ${result.purchase?.reference || "-"}).`,
+      });
+    }
     return res.status(result.replayed ? 200 : 201).json({
       purchase: result.purchase,
       balance: getUserById(req.user.id)?.walletBalance ?? undefined,
@@ -2678,9 +3009,16 @@ app.post(
   adminMiddleware,
   (req, res) => {
     try {
-      const product = createProduct({
+      const created = createProduct({
         actorId: req.user.id,
         input: readProductBody(req),
+      });
+      // Store-specific fields (discount, features, delivery, featured, draft)
+      // live on the same product row and are saved right after creation.
+      const product = applyProductExtras({
+        id: created.id,
+        input: readProductBody(req),
+        actorId: req.user.id,
       });
       recordAdminActivity(req, req.user, {
         action: "marketplace.product.create",
@@ -2708,6 +3046,11 @@ app.put(
         actorId: req.user.id,
         input: readProductBody(req),
       });
+      applyProductExtras({
+        id: product.id,
+        input: readProductBody(req),
+        actorId: req.user.id,
+      });
       recordAdminActivity(req, req.user, {
         action: "marketplace.product.update",
         actionLabel: "Updated marketplace product",
@@ -2728,9 +3071,11 @@ app.post(
   adminMiddleware,
   (req, res) => {
     try {
-      const product = addStock({
+      const product = addStockWithLog({
+        addStock,
         id: String(req.params.id),
         accessDetails: String(req.body?.accessDetails || ""),
+        actorId: req.user.id,
       });
       recordAdminActivity(req, req.user, {
         action: "marketplace.product.stock",
@@ -2806,6 +3151,238 @@ app.get(
     });
   },
 );
+
+/* ---- Admin: categories -------------------------------------------------- */
+
+app.get(
+  "/api/admin/marketplace/categories",
+  authMiddleware,
+  adminMiddleware,
+  (_req, res) => res.json({ categories: listCategoriesWithCounts() }),
+);
+
+app.post(
+  "/api/admin/marketplace/categories",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const category = createCategory({
+        label: req.body?.label,
+        description: req.body?.description,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.category.create",
+        actionLabel: "Created product category",
+        targetType: "marketplace_category",
+        targetId: category.id,
+        targetLabel: category.label,
+      });
+      return res.status(201).json({ category });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.put(
+  "/api/admin/marketplace/categories/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const category = renameCategory({
+        id: String(req.params.id),
+        label: req.body?.label,
+        description: req.body?.description,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.category.update",
+        actionLabel: "Renamed product category",
+        targetType: "marketplace_category",
+        targetId: category.id,
+        targetLabel: category.label,
+      });
+      return res.json({ category });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.delete(
+  "/api/admin/marketplace/categories/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const result = deleteCategory(String(req.params.id));
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.category.delete",
+        actionLabel: "Deleted product category",
+        targetType: "marketplace_category",
+        targetId: String(req.params.id),
+      });
+      return res.json(result);
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+/* ---- Admin: publish / status / inventory history ------------------------ */
+
+app.post(
+  "/api/admin/marketplace/products/:id/publication",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const product = setPublication({
+        id: String(req.params.id),
+        publication: String(req.body?.publication || "published"),
+        actorId: req.user.id,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.product.publish",
+        actionLabel:
+          product.publication === "draft"
+            ? "Moved product to draft"
+            : "Published product",
+        targetType: "marketplace_product",
+        targetId: product.id,
+        targetLabel: product.name,
+      });
+      return res.json({ product });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.post(
+  "/api/admin/marketplace/products/:id/status",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    try {
+      const product = setProductStatus({
+        id: String(req.params.id),
+        status: String(req.body?.status || "active"),
+        actorId: req.user.id,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.product.status",
+        actionLabel:
+          product.status === "disabled"
+            ? "Disabled product"
+            : "Enabled product",
+        targetType: "marketplace_product",
+        targetId: product.id,
+        targetLabel: product.name,
+      });
+      return res.json({ product });
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/inventory-history",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit } = pagination(req, 50);
+    return res.json({
+      items: listInventoryHistory({
+        productId: String(req.query.productId || ""),
+        limit,
+      }),
+    });
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/delivery-health",
+  authMiddleware,
+  adminMiddleware,
+  (_req, res) => res.json(getDeliveryHealth()),
+);
+
+/* ---- Admin: analytics --------------------------------------------------- */
+
+app.get(
+  "/api/admin/marketplace/analytics",
+  authMiddleware,
+  adminMiddleware,
+  (_req, res) => res.json(getMarketplaceAnalytics()),
+);
+
+/* ---- Admin: orders + refunds -------------------------------------------- */
+
+app.get(
+  "/api/admin/marketplace/orders",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit, offset } = pagination(req);
+    return res.json(
+      listOrdersForAdmin({
+        search: querySearch(req),
+        status: String(req.query.status || ""),
+        limit,
+        offset,
+      }),
+    );
+  },
+);
+
+/**
+ * Refund an order.
+ *
+ * Credits the buyer's wallet through the atomic ledger, returns the reserved
+ * unit to stock and marks the order refunded - all in one transaction. The
+ * administrator must also supply a reason, which is written to the audit log.
+ */
+app.post(
+  "/api/admin/marketplace/orders/:id/refund",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const reason = String(req.body?.reason || "").trim();
+    if (reason.length < 3) {
+      return fail(
+        res,
+        400,
+        "INVALID_INPUT",
+        "Give a reason for this refund (at least 3 characters).",
+      );
+    }
+    try {
+      const result = refundOrder({
+        purchaseId: String(req.params.id),
+        actorId: req.user.id,
+        reason,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.order.refund",
+        actionLabel: "Refunded marketplace order",
+        targetType: "marketplace_order",
+        targetId: result.order.id,
+        targetLabel: result.order.reference,
+        detail: `${formatNairaSafe(result.order.amount)} · ${reason}`,
+      });
+      return res.json(result);
+    } catch (error) {
+      return failMarketplace(res, error);
+    }
+  },
+);
+
+function formatNairaSafe(value) {
+  return `₦${Number(value || 0).toLocaleString("en-NG", { maximumFractionDigits: 2 })}`;
+}
 
 /* ---- Settings: profile, preferences, security, privacy, system ---------- */
 
@@ -3108,6 +3685,9 @@ async function quotePurchasePrice({
   serviceId,
   variantId,
   providerService,
+  // The voucher failover already checked live availability itself, so it asks
+  // for the PRICE only instead of re-running the provider service check.
+  skipAvailability = false,
 }) {
   let payload = pricesCache.payload;
   if (
@@ -3208,7 +3788,7 @@ async function quotePurchasePrice({
   // The provider may not know the mapped service code at all. Checking here
   // costs nothing (the stock payload is already cached upstream) and replaces
   // a confusing NO_NUMBERS after the balance check with a clear answer.
-  if (providerService) {
+  if (providerService && !skipAvailability) {
     const offered = await providerOffersService(countrySlug, providerService);
     if (offered === false) {
       return {
@@ -3301,6 +3881,7 @@ function recordPurchase({
   serviceName,
   mapping,
   variantId,
+  requestedVariantId = null,
 }) {
   const now = new Date();
   const displayService = serviceName || mapping.displayName || serviceId;
@@ -3320,6 +3901,8 @@ function recordPurchase({
     service: displayService,
     serviceId,
     variantId,
+    // Which voucher the customer picked, when a failover served a different one.
+    requestedVariantId: requestedVariantId || variantId,
     providerService: mapping.providerService,
     price: `?${chargePrice.toLocaleString()}`,
     priceValue: chargePrice,
@@ -3383,6 +3966,19 @@ function recordPurchase({
   const updatedUser = debit.ok
     ? appendUserTransaction(userId, transaction)
     : getUserById(userId);
+
+  if (debit.ok) {
+    // Descriptive only - the number, the service and the amount charged. Never
+    // the SMS code the provider later delivers.
+    recordCustomerActivity(null, getUserById(userId), {
+      action: "purchase.number",
+      actionLabel: "Number purchased",
+      targetType: "number",
+      targetId: allocation.activationId,
+      targetLabel: `${displayService} ${allocation.phone}`,
+      detail: `${displayService} (${countryName || countryCode}) bought for ₦${chargePrice.toLocaleString()}.`,
+    });
+  }
 
   const body = {
     number: storedNumber,
@@ -3503,6 +4099,9 @@ app.post("/api/numbers/purchase", authMiddleware, async (req, res) => {
   // attaches to the variant.
   const chargePrice = quote.price;
   const providerCost = quote.priced.cost;
+  // Reassigned when the voucher failover settles on a different voucher.
+  let finalChargePrice = chargePrice;
+  let finalProviderCost = providerCost;
 
   // A page still showing a different figure must be corrected before anything
   // is bought or charged. Only compares when a price was actually sent.
@@ -3575,17 +4174,125 @@ app.post("/api/numbers/purchase", authMiddleware, async (req, res) => {
     );
   }
 
-  // Ask the provider for a REAL number. If this fails, no money moves.
-  let allocation;
-  try {
-    allocation = await requestYankeeNumber(
-      mapping.providerService,
-      countryCode,
+  // ---- Live voucher validation + automatic failover ----------------------
+  //
+  // The catalogue quote above is the PRICE. This is the AVAILABILITY: the
+  // provider is asked, right now, which vouchers for this exact service and
+  // country it can still issue from. The chosen voucher is used when it is
+  // sellable; otherwise the next compatible voucher the operator allows is
+  // used - same country, same application, never a silent switch.
+  //
+  // Nothing is charged until a number is actually issued, and the wallet is
+  // debited once at the end, so a failed attempt followed by a successful one
+  // can never charge twice. `attempted` keeps one purchase from trying the same
+  // voucher twice.
+  const availability = getServiceAvailability();
+  const stockResult = await stockForCountry(countrySlug);
+  if (stockResult.error) {
+    return failPurchase(
+      stockResult.error.status,
+      stockResult.error.code,
+      stockResult.error.message,
     );
-  } catch (error) {
-    const code = String(error?.code || error?.message || "PROVIDER_ERROR");
+  }
+
+  const described = describeVouchers({
+    payload: pricesCache.payload,
+    stock: stockResult.stock,
+    countrySlug,
+    serviceId,
+    availability,
+  });
+
+  // The provider must be able to issue for this service at all. If it lists the
+  // service with zero stock, retrying voucher after voucher is pointless and
+  // would only spend rate-limit budget - answer the honest out-of-stock.
+  if (!described.pool || described.pool.total <= 0) {
+    return failPurchase(
+      409,
+      "OUT_OF_STOCK",
+      `No ${serviceName || serviceId} numbers are available in ${countryName || countrySlug} right now. Please try another country or check back later.`,
+    );
+  }
+
+  const candidates = rankVoucherCandidates(described.vouchers, {
+    requestedVariantId: variantId,
+  });
+  if (candidates.length === 0) {
+    return failPurchase(
+      409,
+      "NO_COMPATIBLE_VOUCHER",
+      `No compatible voucher is available for ${serviceName || serviceId} in ${countryName || countrySlug} right now. Please check back later.`,
+    );
+  }
+
+  const attempted = new Set();
+  let allocation = null;
+  let usedVoucher = null;
+  let lastError = null;
+
+  for (const candidate of candidates) {
+    if (attempted.has(candidate.variantId)) continue;
+    attempted.add(candidate.variantId);
+
+    // Re-price this voucher from the server's own catalogue + admin rules.
+    // It can differ from the first quote when failover moves to a voucher with
+    // a different provider cost (Telegram 28 costs more than 8), so the price
+    // follows the voucher the customer will actually receive.
+    const candidateQuote = await quotePurchasePrice({
+      countrySlug,
+      serviceId,
+      variantId: candidate.variantId,
+      providerService: mapping.providerService,
+      skipAvailability: true,
+    });
+    if (candidateQuote.error) {
+      lastError = candidateQuote.error;
+      continue;
+    }
+
+    const candidatePrice = candidateQuote.price;
+    if (currentBalance < candidatePrice) {
+      return failPurchase(
+        402,
+        "INSUFFICIENT_FUNDS",
+        `Your wallet balance is not enough for this number (₦${candidatePrice.toLocaleString()}).`,
+      );
+    }
+
+    try {
+      allocation = await requestYankeeNumber(
+        mapping.providerService,
+        countryCode,
+      );
+      usedVoucher = candidate.variantId;
+      // The price the buyer is charged is the one validated for THIS voucher.
+      finalChargePrice = candidatePrice;
+      finalProviderCost = candidateQuote.priced.cost;
+      break;
+    } catch (error) {
+      lastError = {
+        status: error?.name === "TimeoutError" ? 504 : 502,
+        code: String(error?.code || error?.message || "PROVIDER_ERROR"),
+        message:
+          error?.code === "NO_BALANCE"
+            ? "The provider account is out of credit, so numbers cannot be issued."
+            : undefined,
+      };
+      // Only "the provider cannot issue this" is worth another voucher. A bad
+      // key, no provider balance or a timeout fails identically for every
+      // voucher, so retrying would just multiply the wait.
+      const retryable = ["NO_NUMBERS", "WRONG_SERVICE"].includes(lastError.code);
+      if (!retryable) break;
+    }
+  }
+
+  if (!allocation) {
+    const code = lastError?.code || "OUT_OF_STOCK";
     const messages = {
       NO_NUMBERS:
+        "No numbers are available for this service and country right now.",
+      OUT_OF_STOCK:
         "No numbers are available for this service and country right now.",
       NO_BALANCE:
         "The provider account is out of credit, so numbers cannot be issued.",
@@ -3595,11 +4302,14 @@ app.post("/api/numbers/purchase", authMiddleware, async (req, res) => {
       PROVIDER_TIMEOUT: "The provider timed out. Please try again.",
       PROVIDER_NOT_CONFIGURED:
         "Add YANKEE_API_KEY to configure number purchases.",
+      NO_COMPATIBLE_VOUCHER:
+        "No compatible voucher is available for this service right now.",
     };
     return failPurchase(
-      error?.name === "TimeoutError" ? 504 : 502,
+      lastError?.status || 409,
       code,
       messages[code] ||
+        lastError?.message ||
         "The provider could not issue a number right now. Please try again.",
     );
   }
@@ -3610,8 +4320,8 @@ app.post("/api/numbers/purchase", authMiddleware, async (req, res) => {
     userId: req.user.id,
     allocation,
     idempotencyKey,
-    chargePrice,
-    providerCost,
+    chargePrice: finalChargePrice,
+    providerCost: finalProviderCost,
     baseBalance: currentBalance,
     countryCode,
     countrySlug,
@@ -3619,13 +4329,24 @@ app.post("/api/numbers/purchase", authMiddleware, async (req, res) => {
     serviceId,
     serviceName,
     mapping,
-    variantId: quote.variant.variantId,
+    // The voucher the provider ACTUALLY served, which may be a fallback.
+    variantId: usedVoucher,
+    requestedVariantId: quote.variant.variantId,
   });
+
+  // Tell the client when a fallback voucher was used, so it can explain the
+  // price/stock the customer ended up with instead of silently differing.
+  body.voucher = usedVoucher;
+  body.voucherChanged = Boolean(
+    usedVoucher && quote.variant.variantId !== usedVoucher,
+  );
 
   // A number WAS issued, but the wallet could not cover it (another purchase
   // settled first). Answer 402 so the client shows a payment problem instead of
   // a green "number purchased", while the number stays recorded for support.
-  return res.status(body.insufficientFunds ? 402 : 201).json(body);
+  if (body.insufficientFunds) return res.status(402).json(body);
+  if (settleKey) settleKey(201, body);
+  return res.status(201).json(body);
 });
 
 // How long WE wait for the SMS before telling the user the number expired. The
@@ -4368,6 +5089,11 @@ const pricesCache = {
   lastError: null,
 };
 
+// Country labels for inventory rows - declared here because the voucher
+// inventory endpoints above read them, and `let` is not hoisted.
+let countryLabels = Object.create(null);
+let countryFlags = Object.create(null);
+
 async function fetchPricesUpstream() {
   const controller = new AbortController();
   const timer = setTimeout(
@@ -4866,6 +5592,641 @@ async function proxySmsAction(action, req, res) {
   }
 }
 
+/* ========================================================================
+ * Admin dashboard analytics, account administration, support desk.
+ *
+ * Everything here reads or writes the live database. Revenue is summed from
+ * completed customer purchases only (see getAdminDashboardAnalytics): pending,
+ * failed, cancelled and refunded rows are excluded and a marketplace sale is
+ * counted once, not twice.
+ * ======================================================================== */
+
+const ADMIN_DELETE_ROLES = ["super_admin", "admin"];
+
+app.get(
+  "/api/admin/dashboard/analytics",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    const analytics = getAdminDashboardAnalytics({
+      days: req.query.days || 14,
+    });
+    // The provider's own wallet balance decides whether ANY purchase can
+    // succeed, so the overview reports it next to revenue. It is best-effort:
+    // a provider outage must not blank the dashboard.
+    let providerBalance = null;
+    let providerError = null;
+    if (API_KEY) {
+      try {
+        providerBalance = await getYankeeBalance();
+      } catch (error) {
+        providerError = String(error?.code || "PROVIDER_ERROR");
+      }
+    }
+    return res.json({
+      ...analytics,
+      provider: {
+        configured: Boolean(API_KEY),
+        balance: providerBalance,
+        error: providerError,
+      },
+    });
+  },
+);
+
+/** Deactivate (sign out everywhere) or permanently delete a customer. */
+app.delete(
+  "/api/admin/users/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const userId = String(req.params.id || "").trim();
+    const mode = String(req.query.mode || "delete").toLowerCase();
+    const target = getUserById(userId);
+    if (!target) {
+      return fail(res, 404, "NOT_FOUND", "That account does not exist.");
+    }
+    if (target.id === req.user.id) {
+      return fail(
+        res,
+        400,
+        "CANNOT_DELETE_SELF",
+        "You cannot delete the account you are signed in with.",
+      );
+    }
+    if (!ADMIN_DELETE_ROLES.includes(String(req.user.role || "").toLowerCase())) {
+      return fail(
+        res,
+        403,
+        "FORBIDDEN",
+        "Only a super administrator or administrator can remove accounts.",
+      );
+    }
+    // Administrator accounts are never removed by this route. Removal is the
+    // only destructive action here, and a staff account carries console
+    // permissions a support_agent-shaped request has no business destroying.
+    if (isStaffRole(target.role)) {
+      return fail(
+        res,
+        403,
+        "PROTECTED_ACCOUNT",
+        "Administrator and staff accounts are protected. Change the role first (Settings), then delete the customer account.",
+      );
+    }
+
+    if (mode === "deactivate") {
+      const removed = deleteAllSessionsForUser(userId);
+      db.prepare(
+        "UPDATE users SET last_seen_at = NULL, updated_at = ? WHERE id = ?",
+      ).run(new Date().toISOString(), userId);
+      recordAdminActivity(req, req.user, {
+        action: "user.deactivated",
+        actionLabel: "Customer account deactivated",
+        targetType: "user",
+        targetId: userId,
+        targetLabel: target.email,
+        detail: `${removed} session(s) ended; the account is kept and the customer can sign in again.`,
+      });
+      return res.json({
+        ok: true,
+        mode: "deactivate",
+        message: `${target.name} was signed out on every device. The account and its history are kept.`,
+      });
+    }
+
+    if (mode !== "delete") {
+      return fail(
+        res,
+        400,
+        "INVALID_MODE",
+        "Choose either deactivate or delete.",
+      );
+    }
+
+    const result = deleteUserAccount(userId);
+    if (!result.deleted) {
+      return fail(res, 500, "DELETE_FAILED", "The account could not be deleted.");
+    }
+    recordAdminActivity(req, req.user, {
+      action: "user.deleted",
+      actionLabel: "Customer account deleted",
+      targetType: "user",
+      targetId: userId,
+      targetLabel: target.email,
+      detail: `Account and its related records were removed by ${req.user.email}.`,
+    });
+    return res.json({
+      ok: true,
+      mode: "delete",
+      message: `${target.name} and their account records were deleted.`,
+    });
+  },
+);
+
+/* ---- Support desk -------------------------------------------------------- */
+
+const SUPPORT_CATEGORIES = new Set([
+  "general",
+  "wallet",
+  "purchase",
+  "otp",
+  "account",
+  "other",
+]);
+
+/** Customer files a new ticket. */
+app.post("/api/support/tickets", authMiddleware, (req, res) => {
+  const subject = String(req.body?.subject || "").trim();
+  const message = String(req.body?.message || "").trim();
+  const category = String(req.body?.category || "general").toLowerCase();
+  if (subject.length < 3 || subject.length > 140) {
+    return fail(
+      res,
+      400,
+      "INVALID_SUBJECT",
+      "Give the ticket a subject between 3 and 140 characters.",
+    );
+  }
+  if (message.length < 10 || message.length > 4000) {
+    return fail(
+      res,
+      400,
+      "INVALID_MESSAGE",
+      "Describe the issue in at least 10 characters (max 4000).",
+    );
+  }
+  if (
+    applyRateLimit(
+      supportRateMap,
+      rateLimitKey(req.ip, req.user.id),
+      10,
+      60 * 60_000,
+    )
+  ) {
+    return fail(
+      res,
+      429,
+      "TOO_MANY_ATTEMPTS",
+      "You have opened several tickets already. Please wait for a reply.",
+    );
+  }
+  const ticket = createSupportTicket({
+    userId: req.user.id,
+    subject,
+    message,
+    category: SUPPORT_CATEGORIES.has(category) ? category : "general",
+  });
+  return res.status(201).json({ ticket });
+});
+
+app.get("/api/support/tickets", authMiddleware, (req, res) =>
+  res.json({ tickets: listSupportTicketsForUser(req.user.id) }),
+);
+
+app.get("/api/support/tickets/:id", authMiddleware, (req, res) => {
+  const ticket = getSupportTicketForUser(req.user.id, req.params.id);
+  if (!ticket) return fail(res, 404, "NOT_FOUND", "That ticket does not exist.");
+  return res.json({ ticket });
+});
+
+/** Admin: the full queue, with search + status filter. */
+app.get("/api/admin/support/tickets", authMiddleware, adminMiddleware, (req, res) => {
+  const { limit, offset } = pagination(req);
+  const status = String(req.query.status || "").toLowerCase();
+  return res.json(
+    listSupportTickets({
+      search: querySearch(req),
+      status: SUPPORT_STATUSES.includes(status) ? status : "",
+      limit,
+      offset,
+    }),
+  );
+});
+
+app.get(
+  "/api/admin/support/tickets/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const ticket = getSupportTicket(req.params.id);
+    if (!ticket) {
+      return fail(res, 404, "NOT_FOUND", "That ticket does not exist.");
+    }
+    return res.json({ ticket });
+  },
+);
+
+/** Admin: reply. The reply is delivered through the customer's notifications. */
+app.post(
+  "/api/admin/support/tickets/:id/replies",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const body = String(req.body?.body || "").trim();
+    const status = String(req.body?.status || "").toLowerCase();
+    if (body.length < 2 || body.length > 4000) {
+      return fail(
+        res,
+        400,
+        "INVALID_REPLY",
+        "Write a reply between 2 and 4000 characters.",
+      );
+    }
+    const ticket = replyToSupportTicket({
+      ticketId: req.params.id,
+      actor: req.user,
+      body,
+      status,
+    });
+    if (!ticket) {
+      return fail(res, 404, "NOT_FOUND", "That ticket does not exist.");
+    }
+    const notificationId = createUserNotification({
+      userId: ticket.userId,
+      title: `Support replied: ${ticket.subject}`,
+      body,
+      type: "support",
+    });
+    recordAdminActivity(req, req.user, {
+      action: "support.replied",
+      actionLabel: "Support ticket replied",
+      targetType: "ticket",
+      targetId: ticket.id,
+      targetLabel: ticket.subject,
+      detail: `Reply delivered to ${ticket.customerEmail || ticket.customerName} (notification ${notificationId}). Status: ${ticket.status}.`,
+    });
+    return res.json({ ticket, notificationId });
+  },
+);
+
+app.patch(
+  "/api/admin/support/tickets/:id",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const status = String(req.body?.status || "").toLowerCase();
+    if (!SUPPORT_STATUSES.includes(status)) {
+      return fail(
+        res,
+        400,
+        "INVALID_STATUS",
+        "Status must be pending, in_progress or resolved.",
+      );
+    }
+    const ticket = setSupportTicketStatus({ ticketId: req.params.id, status });
+    if (!ticket) {
+      return fail(res, 404, "NOT_FOUND", "That ticket does not exist.");
+    }
+    recordAdminActivity(req, req.user, {
+      action: "support.status_changed",
+      actionLabel: "Support ticket status changed",
+      targetType: "ticket",
+      targetId: ticket.id,
+      targetLabel: ticket.subject,
+      detail: `Status set to ${ticket.statusLabel}.`,
+    });
+    return res.json({ ticket });
+  },
+);
+
+/* ---- Notifications: detail + delete -------------------------------------- */
+
+app.get("/api/notifications/:id", authMiddleware, (req, res) => {
+  const item = getNotificationForUser(req.user.id, req.params.id);
+  if (!item) {
+    return fail(res, 404, "NOT_FOUND", "That notification does not exist.");
+  }
+  return res.json({ notification: item });
+});
+
+app.delete("/api/notifications/:id", authMiddleware, (req, res) => {
+  const removed = deleteNotificationForUser(req.user.id, req.params.id);
+  if (!removed) {
+    return fail(res, 404, "NOT_FOUND", "That notification does not exist.");
+  }
+  return res.json({ ok: true });
+});
+
+/* ---- Administrator password change ---------------------------------------
+ *
+ * Deliberately admin-scoped and session-preserving: it re-hashes the password
+ * server-side, keeps the CURRENT session (so the operator stays inside the
+ * console), and signs out only the other devices. It never redirects. */
+app.post(
+  "/api/admin/settings/password",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    if (
+      applyRateLimit(
+        passwordChangeRateMap,
+        rateLimitKey(req.ip, req.user.id),
+        5,
+        60 * 60 * 1000,
+      )
+    ) {
+      return fail(
+        res,
+        429,
+        "TOO_MANY_ATTEMPTS",
+        "Too many password change attempts. Please try again later.",
+      );
+    }
+
+    const currentPassword = String(req.body?.currentPassword || "");
+    const newPassword = String(req.body?.newPassword || "");
+    const confirmPassword = String(req.body?.confirmPassword ?? newPassword);
+
+    if (!currentPassword || !newPassword) {
+      return fail(
+        res,
+        400,
+        "INVALID_INPUT",
+        "Enter your current password and the new password.",
+      );
+    }
+    if (newPassword !== confirmPassword) {
+      return fail(
+        res,
+        400,
+        "PASSWORD_MISMATCH",
+        "The new password and the confirmation do not match.",
+      );
+    }
+    if (!validatePassword(newPassword)) {
+      return fail(
+        res,
+        400,
+        "WEAK_PASSWORD",
+        "Password must contain uppercase, lowercase, number and special character.",
+      );
+    }
+    const currentMatches = await bcrypt.compare(
+      currentPassword,
+      req.user.passwordHash,
+    );
+    if (!currentMatches) {
+      return fail(
+        res,
+        401,
+        "INVALID_CURRENT_PASSWORD",
+        "Your current password is incorrect.",
+      );
+    }
+    if (currentPassword === newPassword) {
+      return fail(
+        res,
+        400,
+        "PASSWORD_UNCHANGED",
+        "Choose a new password that differs from your current one.",
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    const updated = changeAdminPassword({
+      userId: req.user.id,
+      currentPasswordHash: req.user.passwordHash,
+      newPasswordHash: passwordHash,
+    });
+    if (!updated) {
+      return fail(
+        res,
+        401,
+        "INVALID_CURRENT_PASSWORD",
+        "Your current password is incorrect.",
+      );
+    }
+    // The current session stays valid; other devices must sign in again.
+    const ended = deleteOtherSessionsForUser(req.user.id, req.sessionId);
+    recordAdminActivity(req, req.user, {
+      action: "security.password_changed",
+      actionLabel: "Administrator password changed",
+      targetType: "user",
+      targetId: req.user.id,
+      targetLabel: req.user.email,
+      detail: `Password updated; ${ended} other session(s) ended.`,
+    });
+    return res.json({
+      ok: true,
+      message:
+        "Your password was changed. You are still signed in here; other devices were signed out.",
+      otherSessionsEnded: ended,
+    });
+  },
+);
+
+/* ---- Live voucher inventory (customer Buy page) -------------------------- */
+
+/**
+ * The service stock call is ~1.3s and the Buy page asks on every selection.
+ * This cache exists ONLY to respect the provider's rate limit (240 req/min);
+ * it never serves stale data as confirmed availability - the purchase route
+ * re-reads the provider before buying.
+ */
+const SERVICE_STOCK_TTL_MS = 20_000;
+const serviceStockCache = new Map(); // countrySlug -> { stock, fetchedAt }
+const serviceStockInflight = new Map();
+// The most recent live provider stock per country, for the admin inventory
+// screen (it must show REAL provider stock, not the catalogue's copy).
+const lastProviderStock = new Map(); // countrySlug -> { stock, fetchedAt }
+
+async function stockForCountry(countrySlug) {
+  const cached = serviceStockCache.get(countrySlug);
+  if (cached && Date.now() - cached.fetchedAt < SERVICE_STOCK_TTL_MS) {
+    return { iso: cached.iso, stock: cached.stock };
+  }
+  let inflight = serviceStockInflight.get(countrySlug);
+  if (!inflight) {
+    inflight = fetchProviderStock(countrySlug)
+      .then((result) => {
+        if (!result.error) {
+          if (serviceStockCache.size > 200) serviceStockCache.clear();
+          const record = {
+            iso: result.iso,
+            stock: result.stock,
+            fetchedAt: Date.now(),
+          };
+          serviceStockCache.set(countrySlug, record);
+          lastProviderStock.set(countrySlug, record);
+        }
+        return result;
+      })
+      .finally(() => serviceStockInflight.delete(countrySlug));
+    serviceStockInflight.set(countrySlug, inflight);
+  }
+  return inflight;
+}
+
+/**
+ * GET /api/inventory/service/:serviceId
+ *
+ * Every country where this service can be bought right now, with the voucher
+ * the Buy page should preselect and all its voucher options. Stock and
+ * provider cost come from the live provider + catalogue; nothing is invented.
+ *
+ * For a catalogue of 100+ countries this is too many upstream calls, so it is
+ * only used for the handful of featured services and is capped; `all=0`
+ * returns just the preferred USA entry (what "USA Server" shows first).
+ */
+app.get("/api/inventory/service/:serviceId", async (req, res) => {
+  const serviceId = String(req.params.serviceId || "").trim();
+  if (!serviceId) {
+    return fail(res, 400, "INVALID_INPUT", "A service is required.");
+  }
+  if (!pricesCache.payload) {
+    return fail(
+      res,
+      503,
+      "CATALOGUE_NOT_READY",
+      "Live inventory is still loading. Try again in a moment.",
+    );
+  }
+
+  const availability = getServiceAvailability();
+  if (availability.get(serviceId) === false) {
+    return res.json({
+      serviceId,
+      serviceEnabled: false,
+      countries: [],
+      provider: providerStatus(),
+      message: "This service is not on sale right now.",
+    });
+  }
+
+  const payload = pricesCache.payload;
+  const onlyUs = req.query.all === "0";
+  const slugs = Object.keys(payload);
+  // Only the requested country (fast) or the whole catalogue (US first).
+  const requestedCountry = String(req.query.country || "").trim();
+  const targets = requestedCountry
+    ? slugs.filter((s) => s === requestedCountry)
+    : slugs;
+
+  const stockBySlug = {};
+  const CONCURRENCY = 4;
+  const MAX_COUNTRIES = 120;
+  const limited = targets.slice(0, MAX_COUNTRIES);
+  for (let i = 0; i < limited.length; i += CONCURRENCY) {
+    const batch = limited.slice(i, i + CONCURRENCY);
+    const results = await Promise.all(batch.map((slug) => stockForCountry(slug)));
+    results.forEach((result, index) => {
+      if (!result.error) stockBySlug[batch[index]] = result.stock;
+    });
+  }
+
+  // Prefer a live answer for the USA: every filter on the Buy page starts there.
+  const usSlug = slugs.find((slug) => providerIsoForSlug(slug) === "US");
+  if (usSlug && !stockBySlug[usSlug]) {
+    const us = await stockForCountry(usSlug);
+    if (!us.error) stockBySlug[usSlug] = us.stock;
+  }
+
+  const countries = buildServiceInventory({
+    payload,
+    stockBySlug,
+    serviceId,
+    availability,
+  });
+
+  const limited2 = onlyUs
+    ? countries.filter((c) => c.providerId === "US")
+    : countries;
+
+  return res.json({
+    serviceId,
+    serviceEnabled: true,
+    provider: providerStatus(),
+    updatedAt: new Date().toISOString(),
+    countries: limited2.map((country) => ({
+      countrySlug: country.countrySlug,
+      countryName:
+        countryLabels[country.countrySlug] ||
+        getCountryEntry(country.countrySlug)?.name ||
+        country.countrySlug,
+      countryFlag: countryFlags[country.countrySlug] || null,
+      providerId: country.providerId,
+      server: country.providerId === "US" ? "USA" : country.providerId,
+      providerLive: country.providerLive,
+      totalStock: country.totalStock,
+      selected: country.selected,
+      vouchers: country.vouchers.map((voucher) => ({
+        variantId: voucher.variantId,
+        voucher: voucher.voucher,
+        stock: voucher.stock,
+        sellingPrice: voucher.sellingPrice,
+        providerCost: voucher.providerCost,
+        sellable: voucher.sellable,
+        unavailableReason: voucher.unavailableReason,
+        priority: voucher.priority,
+      })),
+    })),
+  });
+});
+
+/**
+ * GET /api/inventory/offer?countrySlug=&serviceId=&variantId=
+ *
+ * The live quote for ONE offer: the voucher the customer chose (or the
+ * preferred one when none was named), its real stock and selling price, and
+ * every other sellable voucher for the same country + service (the failover
+ * candidates). The Buy page uses this after every selection change.
+ */
+app.get("/api/inventory/offer", async (req, res) => {
+  const countrySlug = String(req.query.countrySlug || "").trim();
+  const serviceId = String(req.query.serviceId || "").trim();
+  const variantId = String(req.query.variantId || "").trim();
+
+  if (!countrySlug || !serviceId) {
+    return fail(res, 400, "INVALID_INPUT", "A country and a service are required.");
+  }
+  if (!pricesCache.payload) {
+    return fail(res, 503, "CATALOGUE_NOT_READY", "Live inventory is still loading.");
+  }
+
+  const availability = getServiceAvailability();
+  const stockResult = await stockForCountry(countrySlug);
+  if (stockResult.error) {
+    return fail(
+      res,
+      stockResult.error.status,
+      stockResult.error.code,
+      stockResult.error.message,
+    );
+  }
+
+  const described = preferredVoucher({
+    payload: pricesCache.payload,
+    stock: stockResult.stock,
+    countrySlug,
+    serviceId,
+    availability,
+  });
+  const ranked = rankVoucherCandidates(described.vouchers, {
+    requestedVariantId: variantId,
+  });
+  const selected =
+    ranked.find((v) => v.variantId === variantId) || ranked[0] || null;
+
+  const entry = getCountryEntry(countrySlug);
+  return res.json({
+    countrySlug,
+    countryName: entry?.name || countrySlug,
+    countryFlag: entry?.flagUrl || null,
+    providerId: stockResult.iso,
+    serviceId,
+    providerService: described.providerService,
+    server: stockResult.iso === "US" ? "USA" : stockResult.iso,
+    providerLive: described.pool ? described.pool.total > 0 : false,
+    providerPool: described.pool?.total ?? 0,
+    requestedVariantId: variantId || null,
+    selected,
+    candidates: ranked,
+    vouchers: described.vouchers.sort((a, b) => a.priority - b.priority),
+    updatedAt: new Date().toISOString(),
+  });
+});
+
+
 // SMS provider proxy. Registered BEFORE the app's own /api/sms routes below,
 // because Express matches in registration order: the app's
 // `app.get("/api/sms/:action")` handler is a wildcard that would otherwise
@@ -4930,6 +6291,99 @@ app.use((error, req, res, next) => {
   );
 });
 
+// ---- Telegram voucher policy (one-time seed) ----------------------------
+//
+// The operator's configured preference:
+//   Voucher 8   -> selling price ₦2,000   (preferred, chosen first)
+//   Voucher 28  -> selling price ₦2,500   (alternative when 8 is unavailable)
+//   Voucher 51  -> NEVER used automatically (enabled, but not auto-eligible)
+//
+// Written once so the admin screen starts from the requested policy; every one
+// of these values stays editable afterwards, and nothing is overwritten.
+const DEFAULT_TELEGRAM_VOUCHERS = [
+  { variantId: "virtual8", priority: 0, price: 2000, allowAuto: true },
+  { variantId: "virtual28", priority: 1, price: 2500, allowAuto: true },
+  { variantId: "virtual51", priority: 999, price: null, allowAuto: false },
+];
+
+// The operator's configured Facebook product: USA Facebook is sold as Voucher
+// 28 (₦1,800 - the automatic ₦1,714+ rounded up to the nearest ₦100). Pinned by
+// priority so a cheaper voucher does not silently replace it; every other
+// voucher stays a valid fallback when 28 runs out.
+const DEFAULT_SERVICE_VOUCHERS = [
+  { cardId: "facebook", variantId: "virtual28", priority: 0, price: null },
+];
+
+function seedTelegramVoucherPolicy() {
+  if (!pricesCache.payload) return;
+  try {
+    const existing = new Set(listVoucherRules().map((rule) => `${rule.countrySlug}|${rule.variantId}`));
+    let seeded = 0;
+    for (const countrySlug of Object.keys(pricesCache.payload)) {
+      const variants = pricesCache.payload[countrySlug]?.telegram;
+      if (!variants || typeof variants !== "object") continue;
+      for (const policy of DEFAULT_TELEGRAM_VOUCHERS) {
+        if (!variants[policy.variantId]) continue;
+        if (existing.has(`${countrySlug}|${policy.variantId}`)) continue;
+        upsertVoucherRule({
+          countrySlug,
+          cardId: "telegram",
+          variantId: policy.variantId,
+          enabled: true,
+          priority: policy.priority,
+          price: policy.price,
+          allowAuto: policy.allowAuto,
+          note:
+            policy.variantId === "virtual51"
+              ? "Excluded from automatic selection by policy."
+              : policy.variantId === "virtual8"
+                ? "Preferred Telegram voucher."
+                : "Telegram alternative.",
+          updatedBy: "system",
+        });
+        seeded += 1;
+      }
+    }
+
+    for (const policy of DEFAULT_SERVICE_VOUCHERS) {
+      const seen = new Set();
+      for (const countrySlug of Object.keys(pricesCache.payload)) {
+        const variants = pricesCache.payload[countrySlug]?.[policy.cardId];
+        if (!variants || !variants[policy.variantId]) continue;
+        if (!(Number(variants[policy.variantId].count) > 0)) continue;
+        seen.add(policy.variantId);
+        if (existing.has(`${countrySlug}|${policy.variantId}`)) continue;
+        upsertVoucherRule({
+          countrySlug,
+          cardId: policy.cardId,
+          variantId: policy.variantId,
+          enabled: true,
+          priority: policy.priority,
+          price: policy.price,
+          allowAuto: true,
+          note: "Preferred voucher.",
+          updatedBy: "system",
+        });
+        seeded += 1;
+      }
+      if (seen.size === 0) {
+        console.warn(
+          `[panda-server] ${policy.cardId} voucher ${policy.variantId} is not listed by the catalogue - preference not seeded, admin must set it.`,
+        );
+      }
+    }
+    if (seeded > 0) {
+      reloadVoucherRules();
+      console.log(`[panda-server] telegram voucher policy seeded (${seeded})`);
+    }
+  } catch (error) {
+    console.warn(
+      "[panda-server] could not seed telegram voucher policy:",
+      error?.message || error,
+    );
+  }
+}
+
 // Warm the catalogue cache as soon as the process starts. Without this the
 // first buyer pays the full ~50s upstream fetch; with it, the data is usually
 // already in memory by the time anyone opens the Buy page.
@@ -4946,6 +6400,7 @@ function warmPricesCache() {
       console.log(
         `[panda-server] price catalogue cached (${countries} countries)`,
       );
+      seedTelegramVoucherPolicy();
     })
     .catch((error) => {
       console.warn(

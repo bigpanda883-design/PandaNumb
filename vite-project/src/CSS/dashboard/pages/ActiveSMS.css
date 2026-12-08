@@ -1,122 +1,472 @@
+/**
+ * ActiveSMS.jsx -> /active-sms
+ * -----------------------------------------------------------------------------
+ * Scoped to `.active-sms-page`: every number the customer bought, the SMS it
+ * received, and the provider's remaining hold window.
+ */
 .active-sms-page {
-  max-width: 760px;
+  --sms-green: #16a56a;
+  --sms-green-soft: #e9f9f1;
+  --sms-ink: #0f172a;
+  --sms-muted: #64748b;
+  --sms-line: #e2e8f0;
+  --sms-surface: #fff;
+
+  max-width: 1080px;
 }
 
-.active-sms-page .section-empty-panel {
-  border-top: 3px solid #16a56a;
-}
-
-.active-log-list {
-  display: grid;
-  gap: 14px;
-  margin-top: 24px;
-}
-
-.active-log-card {
-  display: grid;
+/* ---- hero ---------------------------------------------------------------- */
+.active-sms-page .sms-hero {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: 16px;
-  padding: 20px;
-  border: 1px solid #dbe3ee;
-  border-top: 3px solid #16a56a;
-  border-radius: 16px;
-  background: #fff;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
 }
 
-.active-log-details {
-  display: grid;
-  gap: 5px;
-  color: #64748b;
-  font-size: 14px;
-  overflow-wrap: anywhere;
+.active-sms-page .sms-hero h1 {
+  margin: 6px 0 6px;
+  color: var(--sms-ink);
+  font-size: 24px;
+  letter-spacing: -0.5px;
 }
 
-.active-log-number {
-  color: #0f172a;
-  font-size: 18px;
-}
-
-.active-log-status {
-  color: #475569;
+.active-sms-page .sms-hero p {
+  margin: 0;
+  max-width: 56ch;
+  color: var(--sms-muted);
   font-size: 13px;
-  font-weight: 600;
+  line-height: 1.55;
 }
 
-.active-log-actions {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-}
-
-.active-log-button {
+.active-sms-page .sms-refresh-btn {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 0 18px;
-  border: 0;
+  gap: 7px;
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--sms-line);
   border-radius: 10px;
-  background: #075fe4;
-  color: #fff;
+  background: var(--sms-surface);
+  color: var(--sms-ink);
   font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.active-sms-page .sms-refresh-btn:hover:not(:disabled) {
+  border-color: var(--sms-green);
+  color: #0d8a58;
+}
+
+.active-sms-page .sms-refresh-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+/* ---- tabs ---------------------------------------------------------------- */
+.active-sms-page .sms-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.active-sms-page .sms-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--sms-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--sms-muted);
+  font: inherit;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
 
-.active-log-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.65;
+.active-sms-page .sms-tab span {
+  min-width: 18px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #475569;
+  font-size: 10px;
+  text-align: center;
 }
 
-.active-log-code {
+.active-sms-page .sms-tab.active {
+  border-color: var(--sms-green);
+  background: var(--sms-green-soft);
+  color: #0d8a58;
+}
+
+.active-sms-page .sms-tab.active span {
+  background: var(--sms-green);
+  color: #fff;
+}
+
+/* ---- grid ---------------------------------------------------------------- */
+.active-sms-page .sms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+.active-sms-page .sms-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--sms-line);
+  border-top: 3px solid var(--sms-green);
+  border-radius: 14px;
+  background: var(--sms-surface);
+  box-shadow: 0 2px 10px rgba(20, 40, 80, 0.04);
+}
+
+.active-sms-page .sms-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.active-sms-page .sms-app {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 14px;
+  min-width: 0;
+}
+
+.active-sms-page .sms-app strong {
+  display: block;
+  color: var(--sms-ink);
+  font-size: 14px;
+}
+
+.active-sms-page .sms-app small {
+  display: block;
+  margin-top: 1px;
+  color: var(--sms-muted);
+  font-size: 11px;
+}
+
+.active-sms-page .sms-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.active-sms-page .sms-status svg {
+  width: 11px;
+  height: 11px;
+}
+
+.active-sms-page .sms-status.is-waiting {
+  background: #fff7e6;
+  color: #a05a06;
+}
+.active-sms-page .sms-status.is-success {
+  background: var(--sms-green-soft);
+  color: #0d8a58;
+}
+.active-sms-page .sms-status.is-danger {
+  background: #fdecef;
+  color: #b8324a;
+}
+.active-sms-page .sms-status.is-muted {
+  background: #eef2f7;
+  color: #64748b;
+}
+
+.active-sms-page .sms-number {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 13px;
   border-radius: 10px;
-  background: #ecfdf5;
-  color: #047857;
+  background: #f8fafc;
+  color: var(--sms-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   overflow-wrap: anywhere;
 }
 
-.active-log-code strong {
+.active-sms-page .sms-number svg {
+  width: 16px;
+  height: 16px;
+  color: var(--sms-green);
+  flex: none;
+}
+
+.active-sms-page .sms-message {
+  display: grid;
+  gap: 7px;
+  padding: 12px 13px;
+  border-radius: 10px;
+  background: var(--sms-green-soft);
   color: #064e3b;
-  font-size: 20px;
-  letter-spacing: 0.08em;
 }
 
-.active-log-error,
-.active-log-page-error {
-  color: #b91c1c;
+.active-sms-page .sms-message.is-waiting {
+  background: #f8fafc;
+  color: var(--sms-muted);
 }
 
-.active-log-error {
+.active-sms-page .sms-message-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.active-sms-page .sms-message-head strong {
+  color: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.active-sms-page .sms-message-head small {
+  margin-left: auto;
+  color: inherit;
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+.active-sms-page .sms-message p {
   margin: 0;
-  font-size: 13px;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
-.active-log-hint {
-  color: #64748b;
-  font-size: 13px;
+.active-sms-page .sms-code {
+  color: #064e3b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px !important;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  overflow-wrap: anywhere;
 }
 
-.active-log-page-error {
+.active-sms-page .sms-card-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.active-sms-page .sms-expiry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sms-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.active-sms-page .sms-expiry.is-past {
+  color: #b8324a;
+}
+
+.active-sms-page .sms-expiry-note {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #eef2f7;
+  color: #8194aa;
+  font-size: 8px;
+  font-style: normal;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.active-sms-page .sms-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.active-sms-page .sms-price {
+  color: #0d8a58;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.active-sms-page .sms-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--sms-green);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.active-sms-page .sms-check-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.active-sms-page .sms-inline-error {
+  margin: 0;
+  color: #b8324a;
+  font-size: 11px;
+}
+
+/* ---- states -------------------------------------------------------------- */
+.active-sms-page .sms-empty {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  padding: 48px 20px;
+  border: 1px dashed var(--sms-line);
+  border-radius: 16px;
+  background: #fbfdff;
+  text-align: center;
+}
+
+.active-sms-page .sms-empty svg {
+  width: 34px;
+  height: 34px;
+  color: var(--sms-green);
+  opacity: 0.6;
+}
+
+.active-sms-page .sms-empty h2 {
+  margin: 4px 0 0;
+  color: var(--sms-ink);
+  font-size: 16px;
+}
+
+.active-sms-page .sms-empty p {
+  margin: 0;
+  max-width: 40ch;
+  color: var(--sms-muted);
+  font-size: 12px;
+}
+
+.active-sms-page .sms-empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background: var(--sms-green);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.active-sms-page .sms-error {
+  display: flex;
+  align-items: center;
   gap: 12px;
-  margin-top: 20px;
   padding: 14px;
   border: 1px solid #fecaca;
   border-radius: 12px;
   background: #fef2f2;
+  color: #9a1b1b;
 }
 
-.active-log-page-error .active-log-button {
-  flex-shrink: 0;
+.active-sms-page .sms-error svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
 }
 
-.spin-icon {
+.active-sms-page .sms-error div {
+  flex: 1;
+  min-width: 0;
+}
+
+.active-sms-page .sms-error strong {
+  display: block;
+  font-size: 12px;
+}
+
+.active-sms-page .sms-error p {
+  margin: 2px 0 0;
+  font-size: 11px;
+}
+
+.active-sms-page .sms-error button {
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #9a1b1b;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+/* ---- skeletons ----------------------------------------------------------- */
+.active-sms-page .sms-card.is-skeleton {
+  gap: 10px;
+  border-top-color: var(--sms-line);
+}
+
+.active-sms-page .sms-skel {
+  border-radius: 8px;
+  background: linear-gradient(90deg, #eef2f7 25%, #f6f9fc 50%, #eef2f7 75%);
+  background-size: 200% 100%;
+  animation: sms-shimmer 1.3s ease-in-out infinite;
+}
+
+.active-sms-page .sms-skel-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+}
+
+.active-sms-page .sms-skel-line {
+  height: 12px;
+}
+
+.active-sms-page .sms-skel-block {
+  height: 74px;
+}
+
+@keyframes sms-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.active-sms-page .spin-icon {
   animation: active-log-spin 1s linear infinite;
 }
 
@@ -126,13 +476,52 @@
   }
 }
 
-@media (max-width: 520px) {
-  .active-log-card {
-    padding: 16px;
+@media (max-width: 640px) {
+  .active-sms-page .sms-grid {
+    grid-template-columns: 1fr;
   }
 
-  .active-log-page-error {
-    align-items: flex-start;
-    flex-direction: column;
+  .active-sms-page .sms-card {
+    padding: 13px;
   }
+
+  .active-sms-page .sms-hero h1 {
+    font-size: 20px;
+  }
+
+  .active-sms-page .sms-error {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .active-sms-page .sms-skel,
+  .active-sms-page .spin-icon {
+    animation: none;
+  }
+}
+
+/* ---- dark mode ----------------------------------------------------------- */
+html[data-theme="dark"] .active-sms-page {
+  --sms-ink: #e6edf7;
+  --sms-muted: #93a3b8;
+  --sms-line: #24344f;
+  --sms-surface: #131d2f;
+  --sms-green-soft: #10322a;
+}
+
+html[data-theme="dark"] .active-sms-page .sms-number,
+html[data-theme="dark"] .active-sms-page .sms-message.is-waiting {
+  background: #0e1828;
+}
+
+html[data-theme="dark"] .active-sms-page .sms-empty {
+  background: #0e1828;
+}
+
+html[data-theme="dark"] .active-sms-page .sms-tab span,
+html[data-theme="dark"] .active-sms-page .sms-expiry-note {
+  background: #1b2a42;
+  color: #9fb0c6;
 }

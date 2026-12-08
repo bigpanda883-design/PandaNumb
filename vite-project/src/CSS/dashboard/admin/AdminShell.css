@@ -2,7 +2,8 @@
    Panda Number - Admin design system
    -----------------------------------------------------------------------------
    Every value in the block below was taken from the approved Overview page
-   (AdminPayments.css): 250px sidebar, 78px header, #1767ff primary, #f6f8fc
+   (AdminPayments.css): 232px sidebar (same width as the customer sidebar),
+   78px header, #1767ff primary, #f6f8fc
    canvas, #edf1f7 hairlines, 12px card radius, 0 3px 12px rgba(28,44,78,.025)
    card shadow. Each admin page imports admin.css, which imports this file, so
    the console shares ONE design system instead of ten near-copies.
@@ -44,7 +45,7 @@
   --shadow-pop: 0 18px 44px rgba(15, 23, 42, 0.16);
   --radius: 12px;
   --radius-sm: 8px;
-  --sidebar-width: 250px;
+  --sidebar-width: 232px;
   --header-height: 78px;
   --font:
     -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
@@ -120,26 +121,26 @@
 }
 
 .admin-side-brand {
-  min-height: var(--header-height);
+  min-height: 62px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 15px 18px;
-  border-bottom: 1px solid var(--line);
+  gap: 10px;
+  padding: 14px 12px;
+  /* No divider under the branding: the sidebar reads as one surface. */
 }
 
 .admin-side-logo {
-  width: 43px;
-  height: 43px;
+  width: 34px;
+  height: 34px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 11px;
-  background: var(--blue);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0052e0, #1a7bff);
   color: #fff;
-  font-size: 23px;
-  font-weight: 900;
-  box-shadow: 0 8px 16px rgba(23, 103, 255, 0.18);
+  font-size: 18px;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(0, 102, 255, 0.3);
 }
 
 .admin-side-brand-text {
@@ -153,7 +154,7 @@
 
 .admin-side-brand strong {
   color: var(--ink);
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: -0.2px;
 }
 
@@ -161,14 +162,14 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-top: 4px;
+  margin-top: 1px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 9.5px;
 }
 
 .admin-side-brand span svg {
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   color: #f3ad25;
 }
 
@@ -190,66 +191,63 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 12px 8px;
+  padding: 10px 10px 8px;
   scrollbar-width: thin;
 }
 
 .admin-side-nav p {
-  margin: 12px 12px 7px;
+  margin: 12px 10px 6px;
   color: #a1aaba;
-  font-size: 8px;
+  font-size: 9px;
   font-weight: 800;
-  letter-spacing: 0.8px;
+  letter-spacing: 0.9px;
   text-transform: uppercase;
 }
 
 .admin-side-item {
   position: relative;
   width: 100%;
-  min-height: 43px;
+  min-height: 34px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  margin: 2px 0;
-  padding: 8px 13px;
+  gap: 10px;
+  margin: 1px 0;
+  padding: 7px 11px;
   border: 0;
   border-radius: 9px;
   background: transparent;
   color: var(--ink-2);
   font: inherit;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
   transition:
-    background 0.18s ease,
-    color 0.18s ease,
-    box-shadow 0.18s ease,
-    transform 0.18s ease;
+    background 0.16s ease,
+    color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
 .admin-side-item svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
   flex: none;
-  transition: transform 0.18s ease;
 }
 
 .admin-side-item:hover {
   background: #f4f7fd;
   color: var(--blue);
-  transform: translateX(2px);
 }
 
 .admin-side-item:hover svg {
-  transform: scale(1.06);
+  transform: none;
 }
 
 .admin-side-item.active {
   background: var(--blue);
   color: #fff;
-  font-weight: 750;
-  box-shadow: 0 8px 16px rgba(23, 103, 255, 0.15);
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 102, 255, 0.24);
   transform: none;
 }
 
@@ -273,36 +271,39 @@
 }
 
 .admin-side-foot {
-  padding: 8px 12px 12px;
+  padding: 8px 10px 12px;
   border-top: 1px solid var(--line);
 }
 
 .admin-side-logout {
   width: 100%;
-  min-height: 44px;
+  min-height: 36px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 8px 13px;
-  border: 0;
+  gap: 10px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
   border-radius: 9px;
   background: transparent;
   color: #68768b;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    background 0.18s ease,
-    color 0.18s ease;
+    background 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .admin-side-logout svg {
-  width: 17px;
-  height: 17px;
+  width: 16px;
+  height: 16px;
 }
 
 .admin-side-logout:hover {
   background: var(--red-tone);
+  border-color: rgba(239, 63, 103, 0.35);
   color: var(--red-ink);
 }
 

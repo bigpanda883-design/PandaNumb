@@ -1,11 +1,22 @@
-import { useNavigate, Link } from "react-router-dom";
-import { FiBell, FiArrowRight, FiCheck } from "react-icons/fi";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import {
+  FiBell,
+  FiArrowRight,
+  FiCheck,
+  FiTrash2,
+  FiX,
+  FiCalendar,
+  FiInbox,
+} from "react-icons/fi";
 import { useNotifications } from "../hooks/useNotifications";
 import {
   markAllNotificationsRead,
   markNotificationRead,
+  removeNotification,
 } from "../notifications/notificationStore";
 import {
+  deleteNotificationOnServer,
   markAllNotificationsReadOnServer,
   markNotificationReadOnServer,
 } from "../services/apiClient";
@@ -13,29 +24,39 @@ import "../CSS/dashboard/pages/Notifications.css";
 import { usePageLoading } from "../hooks/usePageLoading";
 import { NotificationsSkeleton } from "../components/skeleton/PageSkeletons";
 
-// No sample/demo history: a new account must start empty, so every notification
-// here comes from a real action recorded by the shared store.
+// No sample/demo history: a new account starts empty, so every notification
+// here comes from a real action recorded by the shared store or the server.
 function Notifications() {
   const { notifications, unreadCount } = useNotifications();
-  const navigate = useNavigate();
+  const [openId, setOpenId] = useState("");
   const { isLoading } = usePageLoading();
 
-  // Opening an individual notification clears its unread flag, which updates
-  // the header badge immediately through the shared store. Announcements live
-  // on the server too, so the same id is marked read there (failure is ignored:
-  // the local state is still correct for this device).
-  const handleCardClick = (item) => {
-    markNotificationRead(item.id);
-    markNotificationReadOnServer(item.id).catch(() => {});
-    if (item.path) {
-      navigate(item.path);
+  const openNotification = (item) => {
+    // Opening marks it read immediately: the dot disappears and the header
+    // badge drops, while the card stays on the page as history.
+    if (!item.read) {
+      markNotificationRead(item.id);
+      if (item.source === "server") {
+        markNotificationReadOnServer(item.id).catch(() => {});
+      }
     }
+    setOpenId(item.id);
   };
 
   const handleMarkAll = () => {
     markAllNotificationsRead();
     markAllNotificationsReadOnServer().catch(() => {});
   };
+
+  const handleDelete = (item) => {
+    removeNotification(item.id);
+    if (item.source === "server") {
+      deleteNotificationOnServer(item.id).catch(() => {});
+    }
+    setOpenId((current) => (current === item.id ? "" : current));
+  };
+
+  const selected = notifications.find((item) => item.id === openId) || null;
 
   if (isLoading) return <NotificationsSkeleton />;
 
@@ -62,44 +83,98 @@ function Notifications() {
         )}
       </div>
 
-      <div className="notifications-list-wrapper">
-        {notifications.length > 0 ? (
-          notifications.map((item) => (
-            <div
-              key={item.id}
-              className={`notification-card${
-                item.read ? "" : " notification-card-unread"
-              }`}
-              role="button"
-              tabIndex={0}
-              onClick={() => handleCardClick(item)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  handleCardClick(item);
-                }
-              }}
+      {notifications.length === 0 ? (
+        <div className="notification-empty-card">
+          <FiBell className="empty-bell-icon" />
+          <h2>No notifications yet</h2>
+          <p>Important account updates will appear here.</p>
+          <Link to="/dashboard" className="back-dashboard-btn">
+            Back to dashboard <FiArrowRight />
+          </Link>
+        </div>
+      ) : (
+        <div className="notifications-layout">
+          <ul className="notifications-list-wrapper">
+            {notifications.map((item) => (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  className={`notification-card${
+                    item.read ? "" : " notification-card-unread"
+                  }${openId === item.id ? " is-open" : ""}`}
+                  onClick={() => openNotification(item)}
+                  aria-expanded={openId === item.id}
+                >
+                  <span className="notification-card-main">
+                    <h2 className="notification-title">{item.title}</h2>
+                    <p className="notification-description">
+                      {item.description}
+                    </p>
+                    <span className="notification-date">
+                      <FiCalendar aria-hidden="true" /> {item.date}
+                    </span>
+                  </span>
+                  {!item.read ? (
+                    <span
+                      className="notification-unread-dot"
+                      aria-label="Unread"
+                    />
+                  ) : null}
+                </button>
+                <div className="notification-card-actions">
+                  <button
+                    type="button"
+                    className="notification-delete-btn"
+                    onClick={() => handleDelete(item)}
+                    aria-label={`Delete notification: ${item.title}`}
+                    title="Delete this notification"
+                  >
+                    <FiTrash2 /> Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {/* A readable detail panel: the full message, its exact date and
+              time, and a close button. It is a sibling of the list so it can
+              sit beside it on desktop and below it on mobile. */}
+          {selected ? (
+            <aside
+              className="notification-detail-panel"
+              role="dialog"
+              aria-label="Notification details"
             >
-              <h2 className="notification-title">{item.title}</h2>
-              <p className="notification-description">{item.description}</p>
-              <span className="notification-date">{item.date}</span>
-              {!item.read && (
-                <span className="notification-unread-dot" aria-label="Unread" />
-              )}
-            </div>
-          ))
-        ) : (
-          /* Empty State Fallback */
-          <div className="notification-empty-card">
-            <FiBell className="empty-bell-icon" />
-            <h2>No new notifications</h2>
-            <p>Important account updates will appear here.</p>
-            <Link to="/dashboard" className="back-dashboard-btn">
-              Back to dashboard <FiArrowRight />
-            </Link>
-          </div>
-        )}
-      </div>
+              <header>
+                <span className="notification-detail-badge">
+                  <FiInbox aria-hidden="true" />
+                  {selected.type || "Notification"}
+                </span>
+                <button
+                  type="button"
+                  className="notification-detail-close"
+                  onClick={() => setOpenId("")}
+                  aria-label="Close notification"
+                >
+                  <FiX />
+                </button>
+              </header>
+              <h2>{selected.title}</h2>
+              <p className="notification-detail-body">{selected.description}</p>
+              <footer>
+                <FiCalendar aria-hidden="true" />
+                <span>{selected.date}</span>
+                {selected.read ? <em>Read</em> : <em>Unread</em>}
+              </footer>
+              {selected.path ? (
+                <Link to={selected.path} className="notification-detail-link">
+                  Open related page <FiArrowRight />
+                </Link>
+              ) : null}
+            </aside>
+          ) : null}
+        </div>
+      )}
     </section>
   );
 }

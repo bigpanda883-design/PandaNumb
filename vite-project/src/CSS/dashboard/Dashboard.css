@@ -1,12 +1,20 @@
 .dashboard-app {
   min-height: 100vh;
+  /* dvh is the height that is actually visible once iOS Safari's bars are
+     showing; 100vh is the LARGEST viewport, which would leave the bottom of the
+     page - and the fixed nav's stacking context - measured against a box the
+     user cannot see. Both are declared: browsers without dvh use vh. */
+  min-height: 100dvh;
   background: #f7f9fc;
   color: #172033;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  /* Full-bleed layout: nothing in the shell may create a horizontal scroll. */
+  overflow-x: hidden;
 }
 
 .dashboard-main-shell {
   min-height: 100vh;
+  min-height: 100dvh;
 }
 .dashboard-header {
   display: flex;
@@ -76,6 +84,8 @@
   margin: 0 auto;
   padding: 24px 32px 56px;
   box-sizing: border-box;
+  /* Pages must never be able to push the shell wider than the screen. */
+  overflow-x: hidden;
 }
 .dashboard-greeting {
   display: flex;
@@ -416,13 +426,33 @@
     padding: 0 20px;
   }
   .dashboard-content {
-    padding: 20px 20px 48px;
+    padding: 20px 20px 56px;
+  }
+}
+@media (max-width: 768px) {
+  .dashboard-content {
+    /* The bottom padding is the nav's full height INCLUDING the device safe
+       area (see --bottom-nav-clearance in MobileBottomNav.css). A fixed 104px
+       was 48px short on an iPhone with a home indicator, so the last row of
+       every page sat under the bar. calc() means the inset is always counted. */
+    padding: 16px 16px calc(var(--bottom-nav-clearance, 88px) + 8px);
+  }
+  /*
+   * Pages inside the dashboard (DashboardHome, MyNumbers, Buy …) each set
+   * `min-height: 100vh` on their own wrapper, which is correct for a page that
+   * scrolls by itself but wrong inside `.dashboard-main-shell`: the wrapper is
+   * then a full viewport tall in a shell that is also full height, so the
+   * fixed bottom nav sits exactly on the last row of content instead of below
+   * it. The bottom padding on `.dashboard-content` above never gets a chance
+   * to show because the child overflows past it.
+   *
+   * Neutralising the child's viewport height here means the padding is what
+   * actually clears the nav, and pages no longer end flush against it. */
+  .dashboard-content > .dashboard-page-transition > * {
+    min-height: 0 !important;
   }
 }
 @media (max-width: 680px) {
-  .dashboard-content {
-    padding: 16px 16px 104px;
-  }
   .dashboard-header {
     min-height: 64px;
     padding: 0 16px;

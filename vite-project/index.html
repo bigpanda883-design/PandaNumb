@@ -3,7 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      viewport-fit=cover is REQUIRED for the dashboard's bottom navigation.
+      Without it iOS (Safari and installed-PWA standalone mode) keeps the page
+      inside the safe area and the app has no ownership of the home-indicator
+      strip, so a fixed bottom bar is drawn ABOVE the system bar and the home
+      indicator area shows through as an empty white gap. With cover, the page
+      reaches the screen edges and env(safe-area-inset-bottom) reports the real
+      inset, which the nav consumes as its own padding (see MobileBottomNav.css).
+      interactive-widget=resizes-content keeps the layout sized to the viewport
+      while the keyboard is open.
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="theme-color" content="#0066ff" />
     <title>vite-project</title>
   </head>
   <body>

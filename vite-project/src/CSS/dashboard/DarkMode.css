@@ -233,6 +233,12 @@ html[data-theme="dark"] .dashboard-app .mobile-nav-item.active .mobile-nav-label
   color: #5aa2ff;
 }
 
+/* The nav sits on the safe-area strip: keep that strip dark too, so an iPhone
+   with the home indicator never shows a light band under the bar. */
+html[data-theme="dark"] .dashboard-app .mobile-nav-item:active .icon-pill {
+  background-color: rgba(90, 162, 255, 0.18);
+}
+
 /* -----------------------------------------------------------------------------
    5. Text hierarchy
    -------------------------------------------------------------------------- */
@@ -362,6 +368,7 @@ html[data-theme="dark"] .dashboard-app .empty-icon-circle {
    -------------------------------------------------------------------------- */
 html[data-theme="dark"] .dashboard-app :is(
     .stat-card,
+    .quick-action-card,
     .service-card,
     .transaction-row,
     .empty-state,
@@ -799,4 +806,69 @@ html[data-theme="dark"] .dashboard-app .sms-timestamp {
 html[data-theme="dark"] .dashboard-app .sk-block {
   --sk-base: #1b2438;
   --sk-sheen: #2a3651;
+}
+/* -----------------------------------------------------------------------------
+   9. Home quick actions + compact statistics
+   -----------------------------------------------------------------------------
+   The quick-action cards are plain white surfaces in light mode; give them the
+   same navy as the other cards, and keep the primary Buy card's blue tint. Text
+   colours here are explicit because the card strong/small sit on a coloured
+   gradient rather than on the generic dark surface.
+   -------------------------------------------------------------------------- */
+html[data-theme="dark"] .dashboard-app .quick-action-card {
+  border-color: #263149;
+  background-color: #151d2e;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-card.primary {
+  border-color: #274a7d;
+  background: linear-gradient(100deg, #17294a 0%, #151d2e 100%);
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-copy strong {
+  color: #e9eefb;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-copy small {
+  color: #93a3bd;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-icon {
+  background-color: rgba(59, 130, 246, 0.16);
+  color: #6aa5ff;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-card.primary .quick-action-icon {
+  background: linear-gradient(135deg, #2b7bff, #1a64e0);
+  color: #ffffff;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-icon.purchase {
+  background-color: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-icon.activity {
+  background-color: rgba(139, 92, 246, 0.2);
+  color: #b794ff;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-icon.logs {
+  background-color: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .dashboard-app .quick-action-arrow {
+  color: #6aa5ff;
+}
+
+/* Compact stats: the label is dimmer than the figure in both themes. */
+html[data-theme="dark"] .dashboard-app .stat-label,
+html[data-theme="dark"] .dashboard-app .stat-card-label {
+  color: #8695ad;
+}
+
+html[data-theme="dark"] .dashboard-app .stat-card {
+  border-color: #263149;
+  background-color: #151d2e;
 }

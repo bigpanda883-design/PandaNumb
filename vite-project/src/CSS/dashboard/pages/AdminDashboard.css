@@ -189,7 +189,7 @@
 /* ---------------------------------------------------------------- KPI cards */
 .admin-dashboard-page .admin-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--ov-gap);
   margin-bottom: 14px;
 }
@@ -359,18 +359,66 @@
 }
 
 /* chart */
+/* The card is a size container so the chart can react to its OWN width: on a
+   phone the sales card stacks full-width, while on a laptop it sits beside the
+   activity list and is only ~half the page. A viewport media query cannot tell
+   those two cases apart. */
+.admin-dashboard-page .admin-sales-card {
+  container: sales / inline-size;
+}
+
 .admin-dashboard-page .admin-chart {
-  height: 205px;
+  height: 235px;
   position: relative;
-  padding-top: 8px;
+  padding: 6px 0 0;
+  display: flex;
+  gap: 8px;
+}
+
+/* A guaranteed plot height: the bars are percentage heights of this box, so it
+   must not depend on the card's min-height or a flex chain resolving. */
+.admin-dashboard-page .ov-chart-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 2px;
+}
+
+/* Y-axis labels: a real scale, not decoration. */
+.admin-dashboard-page .ov-chart-yaxis {
+  width: 38px;
+  flex: 0 0 38px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2px 0 18px;
+  color: var(--ov-muted);
+  font-size: 8px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.admin-dashboard-page .ov-chart-plot {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 2px;
 }
 
 .admin-dashboard-page .admin-chart-grid {
   position: absolute;
-  inset: 18px 0 12px;
+  inset: 0 0 18px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  pointer-events: none;
 }
 
 .admin-dashboard-page .admin-chart-grid i {
@@ -378,11 +426,34 @@
   border-top: 1px dashed var(--ov-line);
 }
 
-.admin-dashboard-page .admin-chart svg {
-  position: relative;
-  z-index: 2;
-  width: 100%;
-  height: 100%;
+.admin-dashboard-page .ov-chart-empty-state {
+  position: absolute;
+  inset: 0 0 18px;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  text-align: center;
+  color: var(--ov-muted);
+  pointer-events: none;
+}
+
+.admin-dashboard-page .ov-chart-empty-state svg {
+  width: 26px;
+  height: 26px;
+  opacity: 0.45;
+}
+
+.admin-dashboard-page .ov-chart-empty-state p {
+  margin: 2px 0 0;
+  color: var(--ov-ink-2);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.admin-dashboard-page .ov-chart-empty-state small {
+  font-size: 9px;
 }
 
 .admin-dashboard-page .admin-live-dot {
@@ -693,9 +764,10 @@
 }
 
 /* ---------------------------------------------------------------- responsive */
+/* ---------------------------------------------------------------- responsive */
 @media (max-width: 1180px) {
   .admin-dashboard-page .admin-kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .admin-dashboard-page .admin-overview-grid {
@@ -748,11 +820,27 @@
   .admin-dashboard-page .admin-dashboard-search {
     width: 100%;
   }
+
+  /* A phone gets a two-up KPI grid instead of five unreadable slivers. */
+  .admin-dashboard-page .admin-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-dashboard-page .ov-chart-yaxis {
+    width: 30px;
+    flex-basis: 30px;
+    font-size: 7px;
+  }
 }
 
 @media (max-width: 480px) {
   .admin-dashboard-page .admin-kpi-grid {
     gap: 8px;
+  }
+
+  /* The revenue tile is the headline figure: it spans the full row. */
+  .admin-dashboard-page .admin-kpi-grid > .admin-kpi-card:first-child {
+    grid-column: 1 / -1;
   }
 
   .admin-dashboard-page .admin-kpi-card {
@@ -1022,8 +1110,26 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
   flex: 1;
   display: flex;
   align-items: flex-end;
-  gap: 6px;
+  gap: 5px;
+  margin: 0;
   padding: 0 4px;
+  list-style: none;
+  min-height: 0;
+}
+
+.admin-dashboard-page .ov-bar-wrap {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.admin-dashboard-page .ov-bars-axis small {
+  font-size: 8px;
+  opacity: 0.75;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .admin-dashboard-page .ov-bar {
@@ -1041,17 +1147,20 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
 
 .admin-dashboard-page .ov-bar-track {
   position: relative;
+  /* `display: block` is load-bearing: a percentage height on an inline box does
+     not resolve, so the bar rendered 0px tall and the chart looked empty. */
   display: block;
   width: 100%;
   height: var(--bar-height, 0%);
   min-height: 4px;
+  align-self: flex-end;
   border-radius: 8px 8px 4px 4px;
   background: linear-gradient(180deg, #4d9aff, #1767ff);
   box-shadow: 0 6px 14px -6px rgba(23, 103, 255, 0.55);
   transform-origin: bottom;
   transform: scaleY(0);
   animation: ov-bar-grow 0.9s cubic-bezier(0.22, 0.9, 0.28, 1) both;
-  animation-delay: calc(var(--bar-index, 0) * 75ms + 260ms);
+  animation-delay: calc(var(--ov-i, 0) * 40ms + 260ms);
   transition:
     filter 0.25s ease,
     box-shadow 0.25s ease;
@@ -1074,7 +1183,7 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
   background: rgba(255, 255, 255, 0.75);
   opacity: 0;
   animation: ov-cap-in 0.4s ease both;
-  animation-delay: calc(var(--bar-index, 0) * 75ms + 1s);
+  animation-delay: calc(var(--ov-i, 0) * 40ms + 1s);
 }
 
 .admin-dashboard-page .ov-bar.is-empty .ov-bar-cap {
@@ -1129,12 +1238,32 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
   transform: translate(-50%, 0) scale(1);
 }
 
+/* First / last bar: keep the tooltip inside the card instead of centring it on
+   a bar that already sits at the edge of the plot. */
+.admin-dashboard-page .ov-bar-wrap.is-first .ov-bar-tip {
+  left: 0;
+  transform: translate(0, 6px) scale(0.96);
+}
+
+.admin-dashboard-page .ov-bar-wrap.is-last .ov-bar-tip {
+  left: auto;
+  right: 0;
+  transform: translate(0, 6px) scale(0.96);
+}
+
+.admin-dashboard-page .ov-bar-wrap.is-first .ov-bar.is-hovered .ov-bar-tip,
+.admin-dashboard-page .ov-bar-wrap.is-first .ov-bar:focus-visible .ov-bar-tip,
+.admin-dashboard-page .ov-bar-wrap.is-last .ov-bar.is-hovered .ov-bar-tip,
+.admin-dashboard-page .ov-bar-wrap.is-last .ov-bar:focus-visible .ov-bar-tip {
+  transform: translate(0, 0) scale(1);
+}
+
 .admin-dashboard-page .ov-bars-axis {
   position: relative;
   z-index: 2;
   display: flex;
-  gap: 6px;
-  margin-top: 8px;
+  gap: 5px;
+  margin-top: 6px;
   padding: 0 4px;
 }
 
@@ -1173,6 +1302,16 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
 }
 
 /* --- activity ticker ------------------------------------------------------- */
+/* The sales list is a plain, scrollable list now: it must not hide rows or drift
+   away from the revenue chart it sits beside. */
+.admin-dashboard-page .admin-activity-list.ov-static {
+  height: 214px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ov-line) transparent;
+}
+
 .admin-dashboard-page .admin-activity-list.ov-ticker {
   height: 214px;
   overflow: hidden;
@@ -1540,6 +1679,33 @@ html[data-theme="dark"] .admin-dashboard-page .ov-chart-summary strong {
 
   .admin-dashboard-page .ov-bars-axis b {
     font-size: 8px;
+  }
+}
+
+/* Narrow card (phone, or a stacked admin grid): 14 date labels cannot fit, so
+   every 3rd day keeps its label and the rest collapse - the full date is still
+   in each bar's tooltip and aria-label. */
+@container sales (max-width: 460px) {
+  .admin-dashboard-page .ov-bars-axis span.is-blank {
+    display: none;
+  }
+
+  .admin-dashboard-page .ov-bars-axis {
+    gap: 0;
+  }
+
+  .admin-dashboard-page .ov-bars-axis span {
+    flex: 0 0 auto;
+    min-width: 26px;
+    margin-right: 6px;
+  }
+
+  .admin-dashboard-page .ov-bars-axis span.is-labelled:last-child {
+    margin-right: 0;
+  }
+
+  .admin-dashboard-page .ov-bars-axis {
+    justify-content: space-between;
   }
 }
 

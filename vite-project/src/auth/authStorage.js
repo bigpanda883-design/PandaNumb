@@ -17,6 +17,21 @@ const ACCOUNT_SCOPED_KEYS = [
   "panda-numbers-usd-ngn-rate",
 ];
 
+/**
+ * Balance show/hide preference - the ONLY account-scoped key that survives a
+ * sign-out.
+ *
+ * It is deliberately NOT in ACCOUNT_SCOPED_KEYS: the user's last choice (eye
+ * open or eye closed) must still be in effect the next time they sign in. It is
+ * also deliberately NOT tied to the session: it records a display preference,
+ * not the balance itself, so there is nothing sensitive to keep around.
+ *
+ * Shape: { [email]: { visible: boolean, updatedAt: number } }. Keying by the
+ * normalised e-mail means two people sharing a phone each keep their own
+ * choice, and the raw balance is never written anywhere near it.
+ */
+const BALANCE_VISIBILITY_KEY = "panda-numbers-balance-visibility";
+
 const CHANGE_EVENTS = [
   "panda-wallet-change",
   "panda-notifications-change",
@@ -174,6 +189,24 @@ export function clearAuthUser() {
     // Storage can be unavailable; nothing to clear in that case.
   }
 
+  // Remember WHO was signed in so their balance show/hide preference (stored in
+  // localStorage, and deliberately not cleared below) can still be found by the
+  // eye-icon hook during the log-out render, before the user record is gone.
+  try {
+    const previous = sessionStorage.getItem(AUTH_STORAGE_KEY);
+    if (previous) {
+      const parsed = JSON.parse(previous);
+      if (parsed?.email) {
+        sessionStorage.setItem(
+          "panda-numbers-last-account",
+          normaliseEmail(parsed.email),
+        );
+      }
+    }
+  } catch {
+    // Non-fatal.
+  }
+
   notifyAccountChange();
 
   // Let the next session see the WhatsApp announcement again.
@@ -186,4 +219,70 @@ export function clearAuthUser() {
 
 export function isAuthenticated() {
   return Boolean(getAuthToken());
+}
+
+/**
+ * Read the whole balance-visibility map. Never throws: private browsing and
+ * server-side rendering simply report an empty map.
+ */
+function readBalanceVisibilityMap() {
+  try {
+    const raw = localStorage.getItem(BALANCE_VISIBILITY_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * The identifier the preference is filed under: the signed-in account's
+ * normalised e-mail. Falls back to the LAST account that used this browser
+ * (recorded by clearAuthUser) so the preference can still be found during a
+ * log-out render, before the session has been cleared by the route change.
+ */
+export function getBalanceVisibilityOwner(explicitEmail) {
+  const given = normaliseEmail(explicitEmail);
+  if (given) return given;
+  const current = getAuthUser();
+  if (current?.email) return normaliseEmail(current.email);
+  try {
+    return normaliseEmail(
+      sessionStorage.getItem("panda-numbers-last-account") || "",
+    );
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Should this account's balance be shown?
+ *
+ * Defaults to TRUE for anyone who has never touched the eye icon. The stored
+ * value is a boolean only; the balance figure itself is always fetched from the
+ * backend by the wallet store.
+ */
+export function getBalanceVisible(email) {
+  const owner = getBalanceVisibilityOwner(email);
+  if (!owner) return true;
+  const entry = readBalanceVisibilityMap()[owner];
+  return entry ? entry.visible !== false : true;
+}
+
+/**
+ * Remember the user's balance show/hide choice for their account.
+ * @returns {boolean} true when the preference was persisted.
+ */
+export function setBalanceVisible(visible, email) {
+  const owner = getBalanceVisibilityOwner(email);
+  if (!owner) return false;
+  try {
+    const map = readBalanceVisibilityMap();
+    map[owner] = { visible: Boolean(visible), updatedAt: Date.now() };
+    localStorage.setItem(BALANCE_VISIBILITY_KEY, JSON.stringify(map));
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -3,9 +3,13 @@ import {
   FiActivity,
   FiAlertTriangle,
   FiFilter,
+  FiLogIn,
+  FiLogOut,
   FiRefreshCw,
   FiSearch,
   FiShield,
+  FiShoppingBag,
+  FiUserPlus,
   FiUsers,
 } from "react-icons/fi";
 
@@ -25,41 +29,78 @@ import "../../CSS/dashboard/admin/AdminActivityLogs.css";
 
 const PAGE_SIZE = 50;
 
+/**
+ * Grouped action presets.
+ *
+ * `prefix` matches `action LIKE 'prefix.%'`, which is how the whole category
+ * (every login, every purchase) is filtered without listing each action id.
+ * The explicit `action` entries filter one exact id, for the privileged admin
+ * operations that operators look up by name.
+ */
 const ACTION_FILTERS = [
-  { id: "", label: "All actions" },
-  { id: "auth.login", label: "Administrator login" },
-  { id: "auth.logout", label: "Administrator logout" },
-  { id: "price.updated", label: "Price updated" },
-  { id: "price.bulk_updated", label: "Bulk price update" },
-  { id: "price.override_removed", label: "Custom price removed" },
-  { id: "inventory.service_enabled", label: "Service enabled" },
-  { id: "inventory.service_disabled", label: "Service disabled" },
-  { id: "inventory.refreshed", label: "Inventory refreshed" },
-  { id: "announcement.sent", label: "Announcement published" },
-  { id: "announcement.draft_saved", label: "Draft saved" },
-  { id: "announcement.draft_deleted", label: "Draft deleted" },
-  { id: "profile.updated", label: "Profile updated" },
-  { id: "security.session_revoked", label: "Session terminated" },
-  { id: "security.other_sessions_ended", label: "Other sessions ended" },
-  { id: "security.two_factor_changed", label: "Two-factor changed" },
-  { id: "system.maintenance_mode", label: "Maintenance mode" },
+  { id: "", label: "All activity" },
+  { prefix: "login", label: "Logins" },
+  { prefix: "logout", label: "Logouts" },
+  { prefix: "account.created", label: "Account creations" },
+  { prefix: "purchase", label: "Purchases" },
+  { action: "auth.login", label: "Administrator login" },
+  { action: "auth.logout", label: "Administrator logout" },
+  { action: "user.deleted", label: "Customer deleted" },
+  { action: "user.deactivated", label: "Customer deactivated" },
+  { action: "price.updated", label: "Price updated" },
+  { action: "price.bulk_updated", label: "Bulk price update" },
+  { action: "inventory.refreshed", label: "Inventory refreshed" },
+  { action: "announcement.sent", label: "Announcement published" },
+  { action: "support.replied", label: "Support reply sent" },
+  { action: "profile.updated", label: "Profile updated" },
+  { action: "security.session_revoked", label: "Session terminated" },
+  { action: "security.password_changed", label: "Password changed" },
 ];
+
+/** The icon + tone for one entry, decided from its action id. */
+function describeAction(action) {
+  const id = String(action || "");
+  if (id.startsWith("login")) return { Icon: FiLogIn, tone: "green", kind: "Login" };
+  if (id.startsWith("logout")) return { Icon: FiLogOut, tone: "blue", kind: "Logout" };
+  if (id.startsWith("account.created"))
+    return { Icon: FiUserPlus, tone: "purple", kind: "Account" };
+  if (id.startsWith("purchase"))
+    return { Icon: FiShoppingBag, tone: "orange", kind: "Purchase" };
+  if (id.startsWith("support"))
+    return { Icon: FiUsers, tone: "blue", kind: "Support" };
+  if (id.startsWith("security") || id.startsWith("auth"))
+    return { Icon: FiShield, tone: "red", kind: "Security" };
+  if (id.startsWith("user."))
+    return { Icon: FiUserPlus, tone: "purple", kind: "Account" };
+  return { Icon: FiActivity, tone: "blue", kind: "Admin" };
+}
+
+function actorKindLabel(item) {
+  if (item.actorType === "customer") return "Customer";
+  if (item.actorType === "staff") return "Staff";
+  return "Administrator";
+}
 
 function ActivityLogsPage() {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [action, setAction] = useState("");
+  const [filterId, setFilterId] = useState("");
   const [actorId, setActorId] = useState("");
   const [status, setStatus] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [offset, setOffset] = useState(0);
 
+  const selected = ACTION_FILTERS.find(
+    (entry) => (entry.action || entry.prefix || "") === filterId,
+  );
+
   const { loading, error, data, refresh } = useAsyncResource(
     () =>
       fetchAdminActivityLogs({
         search: query,
-        action,
+        action: selected?.action || "",
+        actionPrefix: selected?.prefix || "",
         actorId,
         status,
         from,
@@ -67,7 +108,7 @@ function ActivityLogsPage() {
         limit: PAGE_SIZE,
         offset,
       }),
-    [query, action, actorId, status, from, to, offset],
+    [query, filterId, actorId, status, from, to, offset],
   );
 
   // Debounced search
@@ -84,7 +125,7 @@ function ActivityLogsPage() {
   const resetFilters = () => {
     setSearch("");
     setQuery("");
-    setAction("");
+    setFilterId("");
     setActorId("");
     setStatus("");
     setFrom("");
@@ -105,22 +146,29 @@ function ActivityLogsPage() {
       <div className="admin-stat-grid">
         <StatCard
           icon={FiActivity}
-          label="Total activities"
+          label="Total activity"
           value={formatNumber(stats?.total)}
         />
 
         <StatCard
-          icon={FiShield}
-          label="Admin actions"
-          value={formatNumber(stats?.admin)}
-          tone="purple"
+          icon={FiLogIn}
+          label="Logins recorded"
+          value={formatNumber(stats?.logins)}
+          tone="green"
+        />
+
+        <StatCard
+          icon={FiShoppingBag}
+          label="Purchases"
+          value={formatNumber(stats?.purchases)}
+          tone="orange"
         />
 
         <StatCard
           icon={FiUsers}
-          label="Staff actions"
-          value={formatNumber(stats?.staff)}
-          tone="orange"
+          label="Customer events"
+          value={formatNumber(stats?.customer)}
+          tone="purple"
         />
 
         <StatCard
@@ -131,15 +179,15 @@ function ActivityLogsPage() {
         />
       </div>
 
-      {/* Audit Trail */}
+      {/* Activity history */}
       <section className="admin-panel">
         <header className="admin-panel-head">
           <div>
-            <h2>Audit trail</h2>
+            <h2>Activity &amp; audit history</h2>
             <p>
-              Append-only record of privileged actions. {formatNumber(total)}{" "}
-              matching event
-              {total === 1 ? "" : "s"}.
+              Who did what, and when. {formatNumber(total)} matching event
+              {total === 1 ? "" : "s"}. No password, OTP, token or credential is
+              ever recorded here.
             </p>
           </div>
 
@@ -153,7 +201,7 @@ function ActivityLogsPage() {
                   setOffset(0);
                   setSearch(event.target.value);
                 }}
-                placeholder="Search actor, action or record"
+                placeholder="Search user, action or reference"
                 aria-label="Search activity logs"
               />
             </label>
@@ -172,7 +220,7 @@ function ActivityLogsPage() {
         {/* Filters */}
         <div className="admin-filter-grid is-logs">
           <label>
-            <span>Administrator</span>
+            <span>Account</span>
 
             <select
               value={actorId}
@@ -181,7 +229,7 @@ function ActivityLogsPage() {
                 setActorId(event.target.value);
               }}
             >
-              <option value="">All actors</option>
+              <option value="">All accounts</option>
 
               {(data?.actors || []).map((actor) => (
                 <option key={actor.id} value={actor.id}>
@@ -192,17 +240,20 @@ function ActivityLogsPage() {
           </label>
 
           <label>
-            <span>Action type</span>
+            <span>Activity type</span>
 
             <select
-              value={action}
+              value={filterId}
               onChange={(event) => {
                 setOffset(0);
-                setAction(event.target.value);
+                setFilterId(event.target.value);
               }}
             >
               {ACTION_FILTERS.map((entry) => (
-                <option key={entry.id || "all"} value={entry.id}>
+                <option
+                  key={entry.action || entry.prefix || "all"}
+                  value={entry.action || entry.prefix || ""}
+                >
                   {entry.label}
                 </option>
               ))}
@@ -270,7 +321,7 @@ function ActivityLogsPage() {
         ) : items.length === 0 ? (
           <EmptyState
             title="No activity matches this view"
-            description="Audit entries appear as administrators change prices, send announcements or update settings."
+            description="Logins, account creations, purchases and administrator actions appear here as they happen."
           />
         ) : (
           <>
@@ -278,59 +329,67 @@ function ActivityLogsPage() {
               <table className="admin-table">
                 <thead>
                   <tr>
+                    <th>User</th>
                     <th>Activity</th>
-                    <th>Actor</th>
-                    <th>Action</th>
-                    <th>Affected record</th>
+                    <th>Application / record</th>
+                    <th>Details</th>
                     <th>Date &amp; time</th>
-                    <th>IP address</th>
                     <th>Status</th>
                   </tr>
                 </thead>
 
                 <tbody>
-                  {items.map((item, index) => (
-                    <tr
-                      key={item.id || index}
-                      className="admin-row-in"
-                      style={{ "--row-index": index }}
-                    >
-                      <td>
-                        <code className="admin-code">
-                          {String(item.id || "—").slice(0, 8)}
-                        </code>
-                      </td>
+                  {items.map((item, index) => {
+                    const { Icon, tone, kind } = describeAction(item.action);
+                    return (
+                      <tr
+                        key={item.id || index}
+                        className="admin-row-in"
+                        style={{ "--row-index": index }}
+                      >
+                        <td>
+                          <span className="admin-user-cell">
+                            <span className={`admin-log-icon ${tone}`}>
+                              <Icon />
+                            </span>
+                            <span>
+                              <strong>{item.actorName || "System"}</strong>
+                              <small>
+                                {actorKindLabel(item)}
+                                {item.actorId
+                                  ? ` · ${String(item.actorId).slice(0, 8)}`
+                                  : ""}
+                              </small>
+                            </span>
+                          </span>
+                        </td>
 
-                      <td>
-                        <strong>{item.actorName || "System"}</strong>
-                        <small>
-                          {item.actorRole || item.actorType || "System"}
-                        </small>
-                      </td>
+                        <td>
+                          <strong>{item.actionLabel || kind}</strong>
+                          <small>{item.action || "—"}</small>
+                        </td>
 
-                      <td>
-                        <strong>{item.actionLabel || "Activity"}</strong>
-                        <small>{item.action || "—"}</small>
-                      </td>
+                        <td>
+                          {item.targetLabel || "—"}
+                          {item.targetType ? <small>{item.targetType}</small> : null}
+                        </td>
 
-                      <td>
-                        {item.targetLabel || "—"}
-                        {item.detail ? <small>{item.detail}</small> : null}
-                      </td>
+                        <td className="admin-log-detail">
+                          {item.detail || "—"}
+                        </td>
 
-                      <td>{formatDate(item.createdAt)}</td>
+                        <td>{formatDate(item.createdAt)}</td>
 
-                      <td>{item.ipAddress || "—"}</td>
-
-                      <td>
-                        <span
-                          className={`admin-status-tag is-${item.status || "unknown"}`}
-                        >
-                          {item.status || "Unknown"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                        <td>
+                          <span
+                            className={`admin-status-tag is-${item.status || "unknown"}`}
+                          >
+                            {item.status || "Unknown"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

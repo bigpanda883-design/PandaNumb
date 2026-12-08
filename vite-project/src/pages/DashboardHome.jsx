@@ -9,24 +9,34 @@ import {
   FiPlus,
   FiArrowDownLeft,
   FiArrowUpRight,
+  FiShoppingBag,
+  FiArrowRight,
+  FiZap,
+  FiActivity,
 } from "react-icons/fi";
-import {
-  FaWhatsapp,
-  FaTelegramPlane,
-  FaInstagram,
-  FaFacebookF,
-} from "react-icons/fa";
 import { Link, useNavigate } from "react-router-dom";
+import { AppLogo } from "./marketplace/AppLogo";
 import { useBalance } from "../hooks/useBalance";
 import { useTransactions } from "../hooks/useTransactions";
+import { usePersistedReveal } from "../hooks/usePersistedReveal";
 import { useUsdToNgnRate } from "../wallet/exchangeRate";
 import { DashboardHomeSkeleton } from "../components/skeleton/PageSkeletons";
 import "../CSS/dashboard/pages/DashboardHome.css";
 
+/** The real Buy Numbers page. Single source of truth for every Buy link here. */
+const BUY_NUMBERS_PATH = "/buy";
+/** The Active Logs marketplace (real accounts / logs for sale). */
+const ACTIVE_LOGS_PATH = "/active-logs";
+/** My Purchases - what the buyer has actually bought from Active Logs. */
+const MY_PURCHASES_PATH = "/my-purchases";
+
 function DashboardHome() {
   const navigate = useNavigate();
 
-  const [hideBalance, setHideBalance] = useState(true);
+  // The user's own show/hide choice, remembered per account across log-out and
+  // log-in (persistent storage, boolean only - never the balance itself).
+  const balanceReveal = usePersistedReveal();
+  const hideBalance = !balanceReveal.visible;
   const [currency, setCurrency] = useState("NGN");
 
   // Balance comes from the shared wallet store (never a literal), and the USD
@@ -81,9 +91,15 @@ function DashboardHome() {
             <button
               type="button"
               className="toggle-balance-btn"
-              onClick={() => setHideBalance(!hideBalance)}
+              onClick={balanceReveal.toggle}
+              aria-pressed={!hideBalance}
+              aria-label={hideBalance ? "Show balance" : "Hide balance"}
+              title={hideBalance ? "Show balance" : "Hide balance"}
             >
               <span>Available Balance</span>
+              {/* Open eye = the balance is visible; closed eye = it is hidden.
+                  The choice is remembered for this account, including after a
+                  sign-out (see usePersistedReveal). */}
               {hideBalance ? <FiEyeOff /> : <FiEye />}
             </button>
 
@@ -156,7 +172,7 @@ function DashboardHome() {
             <button
               type="button"
               className="buy-number-action-btn"
-              onClick={() => navigate("/buy")}
+              onClick={() => navigate(BUY_NUMBERS_PATH)}
             >
               <FiSmartphone />
               <span>Buy Number</span>
@@ -164,43 +180,128 @@ function DashboardHome() {
           </div>
         </div>
 
-        {/* STATS GRID */}
-        <section className="stats-cards-grid">
+        {/* QUICK ACTIONS - the main things a buyer does, given the most space
+            and the most prominence on the page. Each card has its own route. */}
+        <section className="quick-actions" aria-label="Quick actions">
+          <div className="quick-actions-header">
+            <h2 className="section-title">Quick actions</h2>
+          </div>
+
+          <div className="quick-actions-grid">
+            {/* Primary: the REAL Buy Numbers page. */}
+            <Link
+              to={BUY_NUMBERS_PATH}
+              className="quick-action-card primary"
+              aria-label="Buy numbers"
+            >
+              <span className="quick-action-icon" aria-hidden="true">
+                <FiSmartphone />
+              </span>
+              <span className="quick-action-copy">
+                <strong>Buy Numbers</strong>
+                <small>Live stock &amp; prices</small>
+              </span>
+              <FiArrowRight className="quick-action-arrow" aria-hidden="true" />
+            </Link>
+
+            {/* Purchase - what the buyer has already bought. */}
+            <Link
+              to={MY_PURCHASES_PATH}
+              className="quick-action-card"
+              aria-label="My purchases"
+            >
+              <span className="quick-action-icon purchase" aria-hidden="true">
+                <FiShoppingBag />
+              </span>
+              <span className="quick-action-copy">
+                <strong>Purchase</strong>
+                <small>My purchases</small>
+              </span>
+            </Link>
+
+            {/* Activity - wallet + transaction history. */}
+            <Link
+              to="/transactions"
+              className="quick-action-card"
+              aria-label="Activity and transactions"
+            >
+              <span className="quick-action-icon activity" aria-hidden="true">
+                <FiActivity />
+              </span>
+              <span className="quick-action-copy">
+                <strong>Activity</strong>
+                <small>Transactions</small>
+              </span>
+            </Link>
+
+            {/* Active Logs - the marketplace of ready accounts. This is the
+                destination the old ambiguous "Buy" shortcut now points to. */}
+            <Link
+              to={ACTIVE_LOGS_PATH}
+              className="quick-action-card"
+              aria-label="Active Logs marketplace"
+            >
+              <span className="quick-action-icon logs" aria-hidden="true">
+                <FiZap />
+              </span>
+              <span className="quick-action-copy">
+                <strong>Active Logs</strong>
+                <small>Ready-made accounts</small>
+              </span>
+            </Link>
+          </div>
+        </section>
+
+        {/* STATS - a single compact strip, deliberately smaller than the actions
+            above it so the shortcuts are what the eye lands on first. */}
+        <section className="stats-cards-grid" aria-label="Account statistics">
           <div className="stat-card">
             <div className="stat-icon-circle blue">
               <FiSmartphone />
             </div>
-            <div className="stat-value">{numbersPurchased}</div>
-            <div className="stat-label">Numbers purchased</div>
+            <div className="stat-copy">
+              <div className="stat-value">{numbersPurchased}</div>
+              <div className="stat-label">Purchased</div>
+            </div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon-circle light-blue">
               <FiDollarSign />
             </div>
-            <div className="stat-value">0</div>
-            <div className="stat-label">Active numbers</div>
+            <div className="stat-copy">
+              <div className="stat-value">0</div>
+              <div className="stat-label">Active</div>
+            </div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon-circle check-blue">
               <FiCheckCircle />
             </div>
-            <div className="stat-value">
-              {
-                allTransactions.filter((tx) => tx.status === "SUCCESSFUL")
-                  .length
-              }
+            <div className="stat-copy">
+              <div className="stat-value">
+                {
+                  allTransactions.filter((tx) => tx.status === "SUCCESSFUL")
+                    .length
+                }
+              </div>
+              <div className="stat-label">Completed</div>
             </div>
-            <div className="stat-label">Completed activities</div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon-circle wallet-blue">
               <FiCreditCard />
             </div>
-            <div className="stat-value">{formatNaira(displayBalance)}</div>
-            <div className="stat-label">Wallet balance</div>
+            <div className="stat-copy">
+              {/* The stat tile obeys the same eye toggle as the banner - a
+                  hidden balance must not leak here. */}
+              <div className="stat-value">
+                {hideBalance ? "•••" : formatNaira(displayBalance)}
+              </div>
+              <div className="stat-label">Wallet</div>
+            </div>
           </div>
         </section>
 
@@ -220,31 +321,39 @@ function DashboardHome() {
           <div className="popular-services-grid">
             <ServiceCard
               name="WhatsApp"
+              category="whatsapp"
               subtext="Get a number"
-              brandClass="whatsapp"
-              Icon={FaWhatsapp}
               to="/buy/whatsapp"
             />
             <ServiceCard
               name="Telegram"
+              category="telegram"
               subtext="Get a number"
-              brandClass="telegram"
-              Icon={FaTelegramPlane}
               to="/buy/telegram"
             />
             <ServiceCard
               name="Instagram"
+              category="instagram"
               subtext="Get a number"
-              brandClass="instagram"
-              Icon={FaInstagram}
               to="/buy/instagram"
             />
             <ServiceCard
-              name="Facebook"
+              name="Gmail"
+              category="gmail"
               subtext="Get a number"
-              brandClass="facebook"
-              Icon={FaFacebookF}
-              to="/buy/facebook"
+              to="/buy/gmail"
+            />
+            <ServiceCard
+              name="Discord"
+              category="discord"
+              subtext="Get a number"
+              to="/buy/discord"
+            />
+            <ServiceCard
+              name="Snapchat"
+              category="snapchat"
+              subtext="Get a number"
+              to="/buy/snapchat"
             />
           </div>
         </section>
@@ -290,19 +399,18 @@ function DashboardHome() {
   );
 }
 
-function ServiceCard({ name, subtext, brandClass, Icon, to }) {
+function ServiceCard({ name, category, subtext, to }) {
   // A real link, not a div with onClick: the browser's own semantics then give
   // keyboard focus, middle-click/new-tab and correct history (back returns to
   // the dashboard), and the anchor carries ?service so a deep link still works
   // if the id is ever read from the query string.
+  //
+  // The icon is the platform's OWN official logo via <AppLogo>, so a card can
+  // never show one app's mark for another app.
   return (
-    <Link
-      to={to}
-      className="service-card"
-      aria-label={`Buy a ${name} number`}
-    >
-      <div className={`service-icon-wrapper ${brandClass}`}>
-        <Icon />
+    <Link to={to} className="service-card" aria-label={`Buy a ${name} number`}>
+      <div className="service-icon-wrapper">
+        <AppLogo category={category} size={40} title={name} />
       </div>
       <div className="service-card-info">
         <h3 className="service-name">{name}</h3>

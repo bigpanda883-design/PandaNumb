@@ -1,193 +1,430 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  FiArrowRight,
+  FiPhone,
+  FiRefreshCw,
+  FiClock,
   FiCheckCircle,
-  FiLoader,
   FiMessageSquare,
+  FiXCircle,
+  FiArrowRight,
+  FiAlertCircle,
 } from "react-icons/fi";
 import { Link } from "react-router-dom";
-import { useVerificationCode } from "../hooks/useVerificationCode";
-import { fetchMyNumbers } from "../services/numbersApi";
+import {
+  fetchMyNumbers,
+  fetchVerificationStatus,
+} from "../services/numbersApi";
+import { AppLogo } from "./marketplace/AppLogo";
 import "../CSS/dashboard/pages/ActiveSMS.css";
 
-const CLOSED_STATUSES = new Set(["CANCELLED", "COMPLETED", "EXPIRED"]);
+/**
+ * Service ids in this shop (e.g. "whatsapp") that map onto a category logo.
+ * The catalogue and the marketplace use the same keys, so the same official
+ * logo appears on both sides.
+ */
+const LOGO_CATEGORY = {
+  whatsapp: "whatsapp",
+  telegram: "telegram",
+  instagram: "instagram",
+  facebook: "facebook",
+  gmail: "gmail",
+  google: "google",
+  discord: "discord",
+  snapchat: "snapchat",
+  tiktok: "tiktok",
+  twitter: "x",
+  x: "x",
+  apple: "apple",
+  microsoft: "microsoft",
+  outlook: "outlook",
+  yahoo: "yahoo",
+};
 
-function ActivationLog({ activation, onCodeReceived }) {
-  const handleCodeReceived = useCallback(
-    (code, receivedAt) => onCodeReceived(activation.id, code, receivedAt),
-    [activation.id, onCodeReceived],
+/** Purchases the provider has closed: no further SMS can arrive. */
+const CLOSED = new Set(["COMPLETED", "CANCELLED", "EXPIRED", "CLOSED"]);
+
+/**
+ * Providers typically hold a number for ~20 minutes before it closes. This is
+ * DISPLAY ONLY and is clearly labelled as an estimate: it is derived from the
+ * purchase time, never presented as a fact about the provider's timer.
+ */
+const HOLD_WINDOW_MS = 20 * 60 * 1000;
+
+function statusOf(item) {
+  if (item.code) return "CODE_RECEIVED";
+  return String(item.status || "WAITING").toUpperCase();
+}
+
+function statusMeta(status) {
+  switch (status) {
+    case "CODE_RECEIVED":
+    case "COMPLETED":
+      return { label: "Code received", tone: "success" };
+    case "CANCELLED":
+      return { label: "Cancelled", tone: "muted" };
+    case "EXPIRED":
+      return { label: "Expired", tone: "danger" };
+    case "FAILED":
+      return { label: "Failed", tone: "danger" };
+    default:
+      return { label: "Waiting for SMS", tone: "waiting" };
+  }
+}
+
+function serviceLabel(item) {
+  const raw = item.serviceId || item.service || "";
+  const known = {
+    whatsapp: "WhatsApp",
+    telegram: "Telegram",
+    instagram: "Instagram",
+    facebook: "Facebook",
+    gmail: "Gmail",
+    google: "Google",
+    discord: "Discord",
+    snapchat: "Snapchat",
+    tiktok: "TikTok",
+    twitter: "X (Twitter)",
+  };
+  const key = String(raw).toLowerCase();
+  return known[key] || item.service || raw || "Service";
+}
+
+function logoFor(item) {
+  const key = String(item.serviceId || item.service || "").toLowerCase();
+  return LOGO_CATEGORY[key] || key;
+}
+
+/** mm:ss left in the hold window, or null when the window has passed. */
+function remainingLabel(createdAt, now) {
+  const created = new Date(createdAt || 0).getTime();
+  if (!Number.isFinite(created)) return null;
+  const left = created + HOLD_WINDOW_MS - now;
+  if (left <= 0) return { expired: true, text: "Window elapsed" };
+  const minutes = Math.floor(left / 60000);
+  const seconds = Math.floor((left % 60000) / 1000);
+  return {
+    expired: false,
+    text: `${minutes}:${String(seconds).padStart(2, "0")} left`,
+  };
+}
+
+function StatusPill({ status }) {
+  const meta = statusMeta(status);
+  return (
+    <span className={`sms-status is-${meta.tone}`}>
+      {meta.tone === "waiting" ? <FiClock /> : null}
+      {meta.tone === "success" ? <FiCheckCircle /> : null}
+      {meta.tone === "danger" ? <FiXCircle /> : null}
+      {meta.label}
+    </span>
   );
-  const {
-    code,
-    isPolling,
-    error,
-    startPolling,
-  } = useVerificationCode(activation.id, handleCodeReceived);
-  const currentCode = code || activation.code;
+}
 
-  const status = currentCode
-    ? "CODE_RECEIVED"
-    : String(activation.status || "WAITING").toUpperCase();
-  const isClosed = CLOSED_STATUSES.has(status);
+function SmsCard({ item, now, onRetrieved }) {
+  const status = statusOf(item);
+  const closed = CLOSED.has(status) && !item.code;
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState("");
+
+  const remaining = closed ? null : remainingLabel(item.createdAt, now);
+
+  const checkNow = useCallback(async () => {
+    setChecking(true);
+    setCheckError("");
+    try {
+      const result = await fetchVerificationStatus(item.id);
+      if (result?.code) onRetrieved(item.id, result.code, result.receivedAt);
+      else if (result?.status) onRetrieved(item.id, null, null, result.status);
+    } catch (error) {
+      setCheckError(error?.message || "Could not check for a new message.");
+    } finally {
+      setChecking(false);
+    }
+  }, [item.id, onRetrieved]);
 
   return (
-    <article className="active-log-card">
-      <div className="active-log-details">
-        <strong className="active-log-number">{activation.number}</strong>
-        <span>
-          {[activation.countryName, activation.service].filter(Boolean).join(" · ")}
-        </span>
-        <span className="active-log-status">
-          Status: {status.replace(/_/g, " ")}
-        </span>
+    <article className="sms-card">
+      <header className="sms-card-head">
+        <div className="sms-app">
+          <AppLogo category={logoFor(item)} size={42} />
+          <div>
+            <strong>{serviceLabel(item)}</strong>
+            <small>
+              {[item.countryName, item.countryCode?.toUpperCase()]
+                .filter(Boolean)
+                .join(" · ") || "Number order"}
+            </small>
+          </div>
+        </div>
+        <StatusPill status={status} />
+      </header>
+
+      <div className="sms-number">
+        <FiPhone aria-hidden="true" />
+        <span>{item.number || "—"}</span>
       </div>
 
-      {currentCode ? (
-        <div className="active-log-code" aria-live="polite">
-          <FiCheckCircle aria-hidden="true" />
-          <span>SMS code: <strong>{currentCode}</strong></span>
+      {item.code ? (
+        <div className="sms-message" aria-live="polite">
+          <div className="sms-message-head">
+            <FiMessageSquare />
+            <strong>SMS received</strong>
+            {item.receivedAt ? (
+              <small>{new Date(item.receivedAt).toLocaleString("en-NG")}</small>
+            ) : null}
+          </div>
+          <p className="sms-code">{item.code}</p>
         </div>
       ) : (
-        <div className="active-log-actions">
-          <button
-            type="button"
-            className="active-log-button"
-            onClick={startPolling}
-            disabled={isPolling || isClosed}
-          >
-            {isPolling ? (
-              <>
-                <FiLoader className="spin-icon" aria-hidden="true" />
-                Waiting for code…
-              </>
-            ) : error ? (
-              "Retry"
-            ) : (
-              "Get code"
-            )}
-          </button>
-          {error && (
-            <p className="active-log-error" role="alert">
-              {error.message || "Could not retrieve the SMS code."}
-            </p>
-          )}
-          {isPolling && (
-            <span className="active-log-hint">
-              Checking for a new SMS. You can leave this page to stop checking.
-            </span>
-          )}
+        <div className="sms-message is-waiting">
+          <div className="sms-message-head">
+            <FiMessageSquare />
+            <strong>No SMS yet</strong>
+          </div>
+          <p>
+            A message sent to this number will appear here. Use the number in
+            the app you are signing up for, then check back.
+          </p>
         </div>
       )}
+
+      <footer className="sms-card-foot">
+        <span className={`sms-expiry${remaining?.expired ? " is-past" : ""}`}>
+          <FiClock />
+          {remaining
+            ? remaining.text
+            : item.code
+              ? "Delivered"
+              : "Waiting window closed"}
+          <i className="sms-expiry-note">estimated</i>
+        </span>
+        <div className="sms-card-actions">
+          {item.price ? <span className="sms-price">{item.price}</span> : null}
+          <button
+            type="button"
+            className="sms-check-btn"
+            onClick={checkNow}
+            disabled={checking || closed}
+          >
+            <FiRefreshCw className={checking ? "spin-icon" : ""} />
+            {checking ? "Checking…" : closed ? "Closed" : "Check for SMS"}
+          </button>
+        </div>
+      </footer>
+      {checkError ? (
+        <p className="sms-inline-error" role="alert">
+          {checkError}
+        </p>
+      ) : null}
     </article>
   );
 }
 
 function ActiveSMS() {
-  const [activations, setActivations] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const loadControllerRef = useRef(null);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [filter, setFilter] = useState("active");
+  const mountedRef = useRef(true);
+  const requestRef = useRef(null);
 
-  const loadActivations = useCallback(async () => {
-    loadControllerRef.current?.abort();
+  const load = useCallback(async ({ silent = false } = {}) => {
+    requestRef.current?.abort();
     const controller = new AbortController();
-    loadControllerRef.current = controller;
+    requestRef.current = controller;
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     try {
       const numbers = await fetchMyNumbers({ signal: controller.signal });
-      if (controller.signal.aborted) return;
-      setActivations(Array.isArray(numbers) ? numbers : []);
-      setError(null);
+      if (controller.signal.aborted || !mountedRef.current) return;
+      // Newest first - an order just bought must be at the top.
+      const sorted = [...(Array.isArray(numbers) ? numbers : [])].sort(
+        (a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0),
+      );
+      setOrders(sorted);
+      setError("");
     } catch (loadError) {
-      if (controller.signal.aborted || loadError?.name === "AbortError") return;
-      setError(loadError);
+      if (loadError?.name === "AbortError" || controller.signal.aborted) return;
+      setError(
+        loadError?.message ||
+          "Your SMS orders could not be loaded. Please try again.",
+      );
     } finally {
-      if (!controller.signal.aborted) setIsLoading(false);
-      if (loadControllerRef.current === controller) {
-        loadControllerRef.current = null;
+      if (!controller.signal.aborted && mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
       }
     }
   }, []);
 
   useEffect(() => {
-    let cancelled = false;
-    void Promise.resolve().then(() => {
-      if (!cancelled) loadActivations();
-    });
+    mountedRef.current = true;
+    // Deferred one microtask so the first fetch is not a synchronous state
+    // change inside the effect body.
+    Promise.resolve().then(() => load());
     return () => {
-      cancelled = true;
-      loadControllerRef.current?.abort();
+      mountedRef.current = false;
+      requestRef.current?.abort();
     };
-  }, [loadActivations]);
+  }, [load]);
 
-  const handleCodeReceived = useCallback((id, code, receivedAt) => {
-    setActivations((current) =>
+  // A single one-second clock drives every "time left" label, instead of one
+  // interval per card.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  // Refresh when the tab comes back: a code may have arrived while it was away.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load({ silent: true });
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [load]);
+
+  const handleRetrieved = useCallback((id, code, receivedAt, status) => {
+    setOrders((current) =>
       current.map((item) =>
         item.id === id
           ? {
               ...item,
-              code,
-              codeReceived: true,
-              status: "CODE_RECEIVED",
-              receivedAt: receivedAt?.toISOString() || new Date().toISOString(),
+              ...(code
+                ? {
+                    code,
+                    codeReceived: true,
+                    receivedAt: receivedAt || new Date().toISOString(),
+                  }
+                : {}),
+              ...(status ? { status } : {}),
             }
           : item,
       ),
     );
   }, []);
 
-  const activeNumbers = activations.filter((item) => {
-    const status = String(item.status || "").toUpperCase();
-    return item.code || !CLOSED_STATUSES.has(status);
-  });
+  const counts = useMemo(() => {
+    const active = orders.filter(
+      (item) => !CLOSED.has(statusOf(item)) || item.code,
+    );
+    return {
+      all: orders.length,
+      active: active.length,
+      received: orders.filter((item) => Boolean(item.code)).length,
+    };
+  }, [orders]);
+
+  const visible = useMemo(() => {
+    if (filter === "received")
+      return orders.filter((item) => Boolean(item.code));
+    if (filter === "closed")
+      return orders.filter((item) => CLOSED.has(statusOf(item)) && !item.code);
+    return orders.filter((item) => !CLOSED.has(statusOf(item)) || item.code);
+  }, [orders, filter]);
 
   return (
     <section className="dashboard-section-page active-sms-page">
-      <span className="section-overline">ACTIVE LOGS</span>
-      <h1>Active Logs</h1>
-      <p>Retrieve real SMS verification codes for your purchased numbers.</p>
+      <header className="sms-hero">
+        <div>
+          <span className="section-overline">ACTIVE SMS</span>
+          <h1>Your numbers &amp; SMS</h1>
+          <p>
+            Every number you bought, the messages sent to it, and how long the
+            provider is likely to keep it open.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="sms-refresh-btn"
+          onClick={() => load({ silent: true })}
+          disabled={refreshing || loading}
+        >
+          <FiRefreshCw className={refreshing ? "spin-icon" : ""} />
+          {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </header>
 
-      {error && (
-        <div className="active-log-page-error" role="alert">
-          {error.message || "Could not load your purchased numbers."}
+      <div className="sms-tabs" role="tablist" aria-label="Filter orders">
+        {[
+          { id: "active", label: "Active", count: counts.active },
+          { id: "received", label: "SMS received", count: counts.received },
+          { id: "closed", label: "Closed", count: counts.all - counts.active },
+          { id: "all", label: "All orders", count: counts.all },
+        ].map((tab) => (
           <button
+            key={tab.id}
             type="button"
-            className="active-log-button"
-            onClick={() => {
-              setIsLoading(true);
-              loadActivations();
-            }}
+            role="tab"
+            aria-selected={filter === tab.id}
+            className={`sms-tab${filter === tab.id ? " active" : ""}`}
+            onClick={() => setFilter(tab.id)}
           >
-            Retry
+            {tab.label}
+            <span>{tab.count}</span>
+          </button>
+        ))}
+      </div>
+
+      {error ? (
+        <div className="sms-error" role="alert">
+          <FiAlertCircle />
+          <div>
+            <strong>Could not load your numbers</strong>
+            <p>{error}</p>
+          </div>
+          <button type="button" onClick={() => load()}>
+            Try again
           </button>
         </div>
-      )}
-
-      {isLoading ? (
-        <div className="section-empty-panel" aria-live="polite">
-          <FiLoader className="spin-icon" aria-hidden="true" />
-          <strong>Loading your numbers…</strong>
-        </div>
-      ) : activeNumbers.length > 0 ? (
-        <div className="active-log-list">
-          {activeNumbers.map((activation) => (
-            <ActivationLog
-              key={activation.id}
-              activation={activation}
-              onCodeReceived={handleCodeReceived}
-            />
+      ) : loading ? (
+        // Skeletons, not a blank screen: the layout is already in place and the
+        // page never looks empty while the first request runs.
+        <div className="sms-grid" aria-busy="true" aria-live="polite">
+          {[0, 1, 2].map((i) => (
+            <div className="sms-card is-skeleton" key={i} aria-hidden="true">
+              <div className="sms-skel sms-skel-logo" />
+              <div
+                className="sms-skel sms-skel-line"
+                style={{ width: "55%" }}
+              />
+              <div
+                className="sms-skel sms-skel-line"
+                style={{ width: "80%" }}
+              />
+              <div className="sms-skel sms-skel-block" />
+            </div>
           ))}
         </div>
+      ) : visible.length === 0 ? (
+        <div className="sms-empty">
+          <FiMessageSquare />
+          <h2>
+            {orders.length === 0 ? "No SMS orders yet" : "Nothing in this view"}
+          </h2>
+          <p>
+            {orders.length === 0
+              ? "Buy a number and it will appear here, with the SMS it receives."
+              : "Switch the tab above to see your other orders."}
+          </p>
+          {orders.length === 0 ? (
+            <Link to="/buy" className="sms-empty-cta">
+              Buy a number <FiArrowRight />
+            </Link>
+          ) : null}
+        </div>
       ) : (
-        <div className="section-empty-panel">
-          <FiMessageSquare aria-hidden="true" />
-          <strong>No active SMS sessions</strong>
-          <span>
-            Buy a number first. It will appear here so you can retrieve its SMS
-            code.
-          </span>
-          <Link to="/buy">
-            Buy a number <FiArrowRight />
-          </Link>
+        <div className="sms-grid">
+          {visible.map((item) => (
+            <SmsCard
+              key={item.id}
+              item={item}
+              now={now}
+              onRetrieved={handleRetrieved}
+            />
+          ))}
         </div>
       )}
     </section>

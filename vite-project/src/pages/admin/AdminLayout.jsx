@@ -26,6 +26,7 @@ import {
   FiCreditCard,
   FiGrid,
   FiHelpCircle,
+  FiLayers,
   FiLogOut,
   FiMenu,
   FiMoon,
@@ -57,6 +58,7 @@ export const MAIN_NAVIGATION = [
   { label: "Purchases", path: "/admin/purchases", Icon: FiShoppingBag },
   { label: "Transactions", path: "/admin/transactions", Icon: FiActivity },
   { label: "Numbers Inventory", path: "/admin/inventory", Icon: FiTag },
+  { label: "Marketplace Products", path: "/admin/active-logs", Icon: FiLayers },
   { label: "Wallet & Payments", path: "/admin/payments", Icon: FiCreditCard },
 ];
 
@@ -78,6 +80,7 @@ const PAGE_TITLES = [
   ["/admin/purchases", "Purchases"],
   ["/admin/transactions", "Transactions"],
   ["/admin/inventory", "Numbers Inventory"],
+  ["/admin/active-logs", "Marketplace Products"],
   ["/admin/payments", "Wallet & Payments"],
   ["/admin/staff", "Admin & Staff"],
   ["/admin/announcements", "Announcements"],

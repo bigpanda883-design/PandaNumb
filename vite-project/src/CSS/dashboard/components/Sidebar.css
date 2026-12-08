@@ -1,19 +1,51 @@
-/* Sidebar Container */
+/* Sidebar Container
+   -----------------------------------------------------------------------------
+   One narrow, compact sidebar for the whole customer application.
+   Light theme: white surface, blue active pill. Dark theme: navy, blue pill. */
 .dashboard-sidebar {
-  width: 256px !important;
+  --side-bg: #ffffff;
+  --side-line: #eef1f6;
+  --side-text: #475569;
+  --side-icon: #94a3b8;
+  --side-hover-bg: #f6f8fc;
+  --side-hover-text: #0f172a;
+  --side-label: #a3adbd;
+  --side-active: #0066ff;
+  --side-active-ink: #ffffff;
+  --side-logout: #64748b;
+
+  width: 232px !important;
   height: 100dvh !important;
   position: fixed !important;
   inset: 0 auto 0 0;
-  background-color: #ffffff;
-  border-right: 1px solid #f1f5f9;
-  padding: 20px 16px 24px;
+  background-color: var(--side-bg);
+  border-right: 1px solid var(--side-line);
+  padding: 16px 12px 14px;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   overflow: hidden;
   scrollbar-width: thin;
-  scrollbar-color: #dce3ef transparent;
+  scrollbar-color: #dfe5ee transparent;
   z-index: 100;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* Dark theme: same geometry, navy surface, same blue highlight. */
+html[data-theme="dark"] .dashboard-sidebar {
+  --side-bg: #0b1424;
+  --side-line: #16223a;
+  --side-text: #c3d0e4;
+  --side-icon: #6b7d99;
+  --side-hover-bg: #131f35;
+  --side-hover-text: #ffffff;
+  --side-label: #5b6b85;
+  --side-active: #1a7bff;
+  --side-active-ink: #ffffff;
+  --side-logout: #8b98ad;
+  scrollbar-color: #22304a transparent;
 }
 
 .dashboard-sidebar::-webkit-scrollbar {
@@ -22,7 +54,11 @@
 
 .dashboard-sidebar::-webkit-scrollbar-thumb {
   border-radius: 8px;
-  background: #dce3ef;
+  background: #dfe5ee;
+}
+
+html[data-theme="dark"] .dashboard-sidebar::-webkit-scrollbar-thumb {
+  background: #22304a;
 }
 
 /* Brand Section */
@@ -30,34 +66,36 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 24px;
-  padding-left: 8px;
+  margin-bottom: 20px;
+  padding: 2px 6px 0;
   flex-shrink: 0;
 }
 
 .dashboard-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
   text-decoration: none;
 }
 
 .brand-logo-square {
-  width: 42px;
-  height: 42px;
-  background: #0066ff;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  background: linear-gradient(135deg, #0052e0, #1a7bff);
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  box-shadow: 0 4px 12px rgba(0, 102, 255, 0.25);
+  flex: none;
+  box-shadow: 0 4px 12px rgba(0, 102, 255, 0.3);
 }
 
 .brand-logo-p {
   color: #ffffff;
   font-weight: 800;
-  font-size: 22px;
+  font-size: 18px;
   font-family:
     system-ui,
     -apple-system,
@@ -66,19 +104,14 @@
 }
 
 .brand-logo-dot {
-  width: 6px;
-  height: 6px;
-  background-color: #38ef7d;
-  border-radius: 50%;
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
+  display: none;
 }
 
 .brand-text {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 700;
-  letter-spacing: -0.3px;
+  letter-spacing: -0.2px;
+  white-space: nowrap;
   font-family:
     system-ui,
     -apple-system,
@@ -86,19 +119,28 @@
 }
 
 .brand-name-dark {
-  color: #0f172a;
+  color: var(--side-hover-text);
 }
 
 .brand-name-blue {
-  color: #0066ff;
+  color: var(--side-active);
+}
+
+.brand-tagline {
+  display: block;
+  margin-top: 1px;
+  color: var(--side-icon);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
 }
 
 .sidebar-close {
   display: none;
   background: none;
   border: none;
-  font-size: 20px;
-  color: #64748b;
+  font-size: 18px;
+  color: var(--side-icon);
   cursor: pointer;
 }
 
@@ -119,86 +161,96 @@
 }
 
 .dashboard-nav-label {
-  font-size: 11px;
-  font-weight: 700;
-  color: #94a3b8;
-  letter-spacing: 0.8px;
-  margin: 16px 0 8px 14px;
+  font-size: 9.5px;
+  font-weight: 800;
+  color: var(--side-label);
+  letter-spacing: 0.9px;
+  text-transform: uppercase;
+  margin: 14px 0 6px 12px;
 }
 
-/* Nav Item Links */
+/* Nav Item Links - compact spacing */
 .dashboard-nav-item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 16px;
-  border-radius: 24px;
-  color: #475569;
+  gap: 11px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: var(--side-text);
   text-decoration: none;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 600;
-  transition: all 0.2s ease-in-out;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease;
 }
 
 .dashboard-nav-item .nav-icon {
-  font-size: 19px;
-  color: #64748b;
-  transition: color 0.2s ease-in-out;
+  font-size: 16px;
+  color: var(--side-icon);
+  flex: none;
+  transition: color 0.16s ease;
 }
 
 .dashboard-nav-item:hover {
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: var(--side-hover-bg);
+  color: var(--side-hover-text);
 }
 
 .dashboard-nav-item:hover .nav-icon {
-  color: #0f172a;
+  color: var(--side-hover-text);
 }
 
-/* Active Nav Item pill */
+/* Active Nav Item - blue pill */
 .dashboard-nav-item.active {
-  background-color: #0066ff;
-  color: #ffffff;
+  background-color: var(--side-active);
+  color: var(--side-active-ink);
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 102, 255, 0.24);
 }
 
 .dashboard-nav-item.active .nav-icon {
-  color: #ffffff;
+  color: var(--side-active-ink);
 }
 
 /* Logout Button */
 .dashboard-logout {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 16px;
+  gap: 11px;
+  padding: 9px 12px;
   background: none;
-  border: none;
-  color: #475569 !important;
-  font-size: 15px;
+  border: 1px solid var(--side-line);
+  border-radius: 9px;
+  color: var(--side-logout) !important;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  margin-top: auto;
-  border-radius: 24px;
+  margin-top: 14px;
   flex-shrink: 0;
-  transition: all 0.2s ease-in-out;
+  transition:
+    background-color 0.16s ease,
+    color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 .dashboard-main-shell {
-  margin-left: 256px !important;
+  margin-left: 232px !important;
 }
 
 .dashboard-logout .nav-icon {
-  font-size: 19px;
-  color: #64748b;
+  font-size: 16px;
+  color: var(--side-icon);
 }
 
 .dashboard-logout:hover {
-  background-color: #fef2f2;
-  color: #ef4444;
+  background-color: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #f87171 !important;
 }
 
 .dashboard-logout:hover .nav-icon {
-  color: #ef4444;
+  color: #f87171;
 }
 .dashboard-layout {
   display: flex;
@@ -212,7 +264,7 @@
     top: 0;
     left: 0;
     bottom: 0;
-    width: 256px !important;
+    width: 232px !important;
     height: 100dvh;
     z-index: 1000;
     transform: translateX(-100%);

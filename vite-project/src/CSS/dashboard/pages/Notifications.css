@@ -513,4 +513,268 @@ html[data-theme="dark"] .dashboard-app .notifications-mark-all-btn:hover {
     top: 16px;
     right: 16px;
   }
+}/* =============================================================================
+   Notification detail panel + per-item actions
+   -----------------------------------------------------------------------------
+   The list and the opened notification sit side by side on a wide screen and
+   stack on a phone. Everything is scoped to `.notifications-page-container`.
+   ========================================================================== */
+
+.notifications-page-container .notifications-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 1000px) {
+  .notifications-page-container .notifications-layout {
+    grid-template-columns: minmax(0, 1.25fr) minmax(300px, 0.9fr);
+  }
+
+  .notifications-page-container .notification-detail-panel {
+    position: sticky;
+    top: 16px;
+  }
+}
+
+.notifications-page-container .notifications-list-wrapper {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notifications-page-container .notifications-list-wrapper > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* The card is a real button now: full-width, left aligned, same look. */
+.notifications-page-container .notification-card {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.notifications-page-container .notification-card.is-open {
+  border-color: #16a56a;
+  box-shadow: 0 0 0 2px rgba(22, 165, 106, 0.14);
+}
+
+.notifications-page-container .notification-card-main {
+  display: block;
+  min-width: 0;
+}
+
+.notifications-page-container .notification-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.notifications-page-container .notification-date svg {
+  width: 11px;
+  height: 11px;
+}
+
+.notifications-page-container .notification-card-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.notifications-page-container .notification-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.notifications-page-container .notification-delete-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.notifications-page-container .notification-delete-btn:hover {
+  color: #b8324a;
+  background: #fdecef;
+}
+
+/* ---- detail panel -------------------------------------------------------- */
+.notifications-page-container .notification-detail-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid #e2e8f0;
+  border-top: 3px solid #16a56a;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 10px 30px rgba(20, 40, 80, 0.06);
+  animation: notif-panel-in 0.22s ease both;
+}
+
+.notifications-page-container .notification-detail-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notifications-page-container .notification-detail-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e9f9f1;
+  color: #0d8a58;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: capitalize;
+}
+
+.notifications-page-container .notification-detail-badge svg {
+  width: 11px;
+  height: 11px;
+}
+
+.notifications-page-container .notification-detail-close {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.notifications-page-container .notification-detail-close:hover {
+  border-color: #16a56a;
+  color: #0d8a58;
+}
+
+.notifications-page-container .notification-detail-panel h2 {
+  margin: 2px 0 0;
+  color: #0f172a;
+  font-size: 17px;
+  line-height: 1.35;
+}
+
+.notifications-page-container .notification-detail-body {
+  margin: 0;
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.notifications-page-container .notification-detail-panel footer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #eef2f7;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.notifications-page-container .notification-detail-panel footer svg {
+  width: 12px;
+  height: 12px;
+}
+
+.notifications-page-container .notification-detail-panel footer em {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #64748b;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.notifications-page-container .notification-detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 8px 13px;
+  border-radius: 9px;
+  background: #16a56a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+@keyframes notif-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notifications-page-container .notification-detail-panel {
+    animation: none;
+  }
+}
+
+/* ---- dark mode ----------------------------------------------------------- */
+html[data-theme="dark"] .notifications-page-container .notification-detail-panel {
+  background: #131d2f;
+  border-color: #24344f;
+  border-top-color: #16a56a;
+}
+
+html[data-theme="dark"] .notifications-page-container .notification-detail-panel h2 {
+  color: #e6edf7;
+}
+
+html[data-theme="dark"] .notifications-page-container .notification-detail-body {
+  color: #b6c4d8;
+}
+
+html[data-theme="dark"] .notifications-page-container .notification-detail-panel footer {
+  border-top-color: #24344f;
+  color: #93a3b8;
+}
+
+html[data-theme="dark"] .notifications-page-container .notification-detail-badge {
+  background: #10322a;
+  color: #5fe0a6;
+}
+
+html[data-theme="dark"] .notifications-page-container .notification-detail-close {
+  border-color: #24344f;
+  color: #93a3b8;
 }

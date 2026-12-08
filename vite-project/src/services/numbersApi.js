@@ -98,6 +98,17 @@ export async function requestVerificationCode(numberId, { signal } = {}) {
   };
 }
 
+/**
+ * Check one number for an SMS, WITHOUT starting a new polling loop.
+ *
+ * Same endpoint as requestVerificationCode; the difference is that this is the
+ * one-shot "check now" button, so it is safe to call repeatedly. The backend
+ * asks the provider and only ever returns a code the provider actually sent.
+ */
+export async function fetchVerificationStatus(numberId, { signal } = {}) {
+  return requestVerificationCode(numberId, { signal });
+}
+
 export async function cancelNumber(numberId, { signal } = {}) {
   const id = requireId(numberId, "number id");
   const data = await apiRequest(`/api/numbers/${id}/cancel`, {

@@ -567,34 +567,17 @@ export function useCatalogue() {
   const [isLoading, setIsLoading] = useState(() => !getCachedCatalogue());
 
   const [error, setError] = useState(null);
-  const [isWarmingUp, setIsWarmingUp] = useState(false);
+  // Kept so existing callers destructuring `isWarmingUp` keep working; the
+  // banner it used to drive is gone (the Buy page shows its own skeleton grid).
+  const isWarmingUp = false;
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    let pollTimer = null;
-    let cancelled = false;
-
-    async function pollStatus() {
-      if (cancelled) return;
-
-      const status = await fetchCatalogueStatus({
-        signal: controller.signal,
-      }).catch(() => null);
-
-      if (cancelled) return;
-
-      if (status?.loading && !status?.ready) {
-        setIsWarmingUp(true);
-        pollTimer = setTimeout(pollStatus, 2000);
-      } else {
-        setIsWarmingUp(false);
-      }
-    }
-
-    pollStatus();
-
+    // No status polling here: fetchCatalogue already waits for the backend's
+    // warm-up itself, and the Buy page must not surface a "loading prices"
+    // banner - it shows its own skeleton grid instead.
     fetchCatalogue({
       signal: controller.signal,
       force: reloadToken > 0,
@@ -605,7 +588,6 @@ export function useCatalogue() {
         setCatalogue(data);
         setError(null);
         setIsLoading(false);
-        setIsWarmingUp(false);
       })
       .catch((err) => {
         if (controller.signal.aborted || err?.name === "AbortError") {
@@ -614,16 +596,9 @@ export function useCatalogue() {
 
         setError(err);
         setIsLoading(false);
-        setIsWarmingUp(false);
       });
 
     return () => {
-      cancelled = true;
-
-      if (pollTimer) {
-        clearTimeout(pollTimer);
-      }
-
       controller.abort();
     };
   }, [reloadToken]);

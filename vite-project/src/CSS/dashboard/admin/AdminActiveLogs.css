@@ -1,0 +1,420 @@
+/**
+ * ActiveLogsPage.jsx -> /admin/active-logs
+ * -----------------------------------------------------------------------------
+ * Scoped to `.admin-activelogs-page` ONLY. Everything reads the shared
+ * `--admin-*` tokens from AdminShell.css, so light and dark mode both work
+ * without a second set of colours here.
+ */
+.admin-activelogs-page {
+  --alt-radius: var(--admin-radius, 12px);
+  --alt-border: var(--admin-line, #edf1f7);
+  --alt-surface: var(--admin-surface, #fff);
+  --alt-surface-2: var(--admin-surface-2, #f8fafc);
+  --alt-ink: var(--admin-ink, #172033);
+  --alt-ink-2: var(--admin-ink-2, #536176);
+  --alt-muted: var(--admin-muted, #7c899e);
+  --alt-blue: var(--admin-blue, #1767ff);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: adminPageEnter 0.3s ease both;
+}
+
+/* Six inventory cards read better in one row of three on a wide screen. */
+.admin-activelogs-page .alt-stat-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-activelogs-page .admin-panel {
+  border-radius: var(--alt-radius);
+  border-color: var(--alt-border);
+  background: var(--alt-surface);
+}
+
+.admin-activelogs-page .admin-panel-head {
+  flex-wrap: wrap;
+}
+
+.admin-activelogs-page .admin-panel-head h2 {
+  font-size: 15px;
+}
+
+/* ------------------------------------------------------------ filter select */
+.admin-activelogs-page .alt-select {
+  min-height: 34px;
+  padding: 6px 30px 6px 11px;
+  border: 1px solid var(--alt-border);
+  border-radius: 8px;
+  background-color: var(--alt-surface);
+  color: var(--alt-ink-2);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%237c899e' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.admin-activelogs-page .alt-select:hover {
+  border-color: var(--alt-blue);
+}
+
+.admin-activelogs-page .alt-select:focus {
+  outline: 0;
+  border-color: var(--alt-blue);
+  box-shadow: 0 0 0 3px rgba(23, 103, 255, 0.12);
+}
+
+/* ------------------------------------------------------------ status badges */
+.admin-activelogs-page .admin-status-tag.is-available {
+  background: var(--admin-green-tone, #e3f8ed);
+  color: var(--admin-green-ink, #087c50);
+}
+
+.admin-activelogs-page .admin-status-tag.is-low {
+  background: var(--admin-amber-tone, #fff4df);
+  color: var(--admin-amber-ink, #a66508);
+}
+
+.admin-activelogs-page .admin-status-tag.is-out,
+.admin-activelogs-page .admin-status-tag.is-delivered {
+  background: var(--admin-green-tone, #e3f8ed);
+  color: var(--admin-green-ink, #087c50);
+}
+
+.admin-activelogs-page .admin-status-tag.is-out {
+  background: var(--admin-red-tone, #ffebeb);
+  color: var(--admin-red-ink, #b83232);
+}
+
+.admin-activelogs-page .admin-status-tag.is-disabled {
+  background: var(--admin-line, #edf1f5);
+  color: var(--alt-muted);
+}
+
+/* ------------------------------------------------------------ product cards */
+.admin-activelogs-page .alt-product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.admin-activelogs-page .alt-product-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--alt-border);
+  border-radius: var(--alt-radius);
+  background: var(--alt-surface);
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.admin-activelogs-page .alt-product-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(23, 103, 255, 0.3);
+  box-shadow: var(--admin-shadow-hover, 0 10px 24px rgba(28, 44, 78, 0.08));
+}
+
+.admin-activelogs-page .alt-product-media {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 116px;
+  background: linear-gradient(135deg, #eef4ff, #f7f9ff);
+  border-bottom: 1px solid var(--alt-border);
+}
+
+.admin-activelogs-page .alt-product-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-activelogs-page .alt-product-fallback {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+  background: var(--alt-surface);
+  color: var(--alt-blue);
+  box-shadow: 0 4px 12px rgba(23, 103, 255, 0.12);
+}
+
+.admin-activelogs-page .alt-product-fallback svg {
+  width: 21px;
+  height: 21px;
+}
+
+.admin-activelogs-page .alt-product-media .admin-status-tag {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+}
+
+.admin-activelogs-page .alt-product-warning {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(239, 63, 103, 0.14);
+  color: var(--admin-red-ink, #b83232);
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.admin-activelogs-page .alt-product-body {
+  flex: 1;
+  padding: 12px 13px;
+}
+
+.admin-activelogs-page .alt-product-cat {
+  color: var(--alt-blue);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.admin-activelogs-page .alt-product-body h3 {
+  margin: 4px 0 5px;
+  color: var(--alt-ink);
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.admin-activelogs-page .alt-product-body p {
+  display: -webkit-box;
+  margin: 0 0 10px;
+  overflow: hidden;
+  color: var(--alt-muted);
+  font-size: 10px;
+  line-height: 1.5;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.admin-activelogs-page .alt-product-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--alt-border);
+}
+
+.admin-activelogs-page .alt-product-stats div {
+  min-width: 0;
+}
+
+.admin-activelogs-page .alt-product-stats dt {
+  color: var(--alt-muted);
+  font-size: 9px;
+}
+
+.admin-activelogs-page .alt-product-stats dd {
+  margin: 1px 0 0;
+  color: var(--alt-ink);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-activelogs-page .alt-product-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  border-top: 1px solid var(--alt-border);
+  background: var(--alt-surface-2);
+}
+
+.admin-activelogs-page .alt-product-actions .admin-link-button {
+  gap: 4px;
+}
+
+/* ------------------------------------------------------------------ form */
+.admin-activelogs-page .alt-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.admin-activelogs-page .admin-field-hint {
+  color: var(--alt-muted);
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.admin-activelogs-page .admin-field-error {
+  color: var(--admin-red-ink, #b83232);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.admin-activelogs-page .admin-field input[aria-invalid="true"],
+.admin-activelogs-page .admin-field select[aria-invalid="true"],
+.admin-activelogs-page .admin-field textarea[aria-invalid="true"] {
+  border-color: var(--admin-red, #ef3f67);
+  box-shadow: 0 0 0 3px rgba(239, 63, 103, 0.1);
+}
+
+.admin-activelogs-page .alt-image-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-activelogs-page .alt-image-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 96px;
+  height: 76px;
+  border: 1.5px dashed var(--alt-border);
+  border-radius: 10px;
+  background: var(--alt-surface-2);
+  color: var(--alt-muted);
+  font: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    border-color 0.16s ease,
+    color 0.16s ease;
+}
+
+.admin-activelogs-page .alt-image-drop:hover {
+  border-color: var(--alt-blue);
+  color: var(--alt-blue);
+}
+
+.admin-activelogs-page .alt-image-drop svg {
+  width: 20px;
+  height: 20px;
+}
+
+.admin-activelogs-page .alt-image-preview {
+  position: relative;
+  width: 96px;
+  height: 76px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--alt-border);
+}
+
+.admin-activelogs-page .alt-image-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-activelogs-page .alt-image-remove {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.65);
+  color: #fff;
+  cursor: pointer;
+}
+
+.admin-activelogs-page .alt-image-remove svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* --------------------------------------------------------------- confirm */
+.admin-activelogs-page .alt-confirm-copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: var(--alt-ink);
+  font-size: 12px;
+}
+
+.admin-activelogs-page .alt-clock {
+  color: var(--admin-amber-ink, #a66508);
+}
+
+.admin-activelogs-page .alt-confirm-actions {
+  margin-top: 16px;
+}
+
+.admin-activelogs-page .admin-action-button.danger {
+  background: var(--admin-red, #ef3f67);
+}
+
+.admin-activelogs-page .admin-action-button.danger:hover {
+  background: var(--admin-red-ink, #b83232);
+}
+
+/* ------------------------------------------------------------- responsive */
+@media (max-width: 1180px) {
+  .admin-activelogs-page .alt-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .admin-activelogs-page .alt-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-activelogs-page .alt-product-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-activelogs-page .admin-search {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+
+  .admin-activelogs-page .alt-select {
+    flex: 1;
+  }
+}
+
+@media (max-width: 480px) {
+  .admin-activelogs-page .alt-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* --------------------------------------------------------------- dark mode */
+html[data-theme="dark"] .admin-activelogs-page .alt-product-media {
+  background: linear-gradient(135deg, #14203a, #111a2c);
+}
+
+html[data-theme="dark"] .admin-activelogs-page .alt-product-fallback {
+  background: var(--admin-surface-2, #17233a);
+}
+
+html[data-theme="dark"] .admin-activelogs-page .alt-product-actions {
+  background: var(--admin-surface-2, #17233a);
+}
+
+html[data-theme="dark"] .admin-activelogs-page .alt-image-drop {
+  background: var(--admin-surface-2, #17233a);
+}

@@ -30,8 +30,12 @@ import StaffPage from "../pages/admin/StaffPage";
 import AnnouncementsPage from "../pages/admin/AnnouncementsPage";
 import SupportPage from "../pages/admin/SupportPage";
 import ActivityLogsPage from "../pages/admin/ActivityLogsPage";
+import ActiveLogsPage from "../pages/admin/ActiveLogsPage";
 import SettingsPage from "../pages/admin/SettingsPage";
 import NotificationsPage from "../pages/admin/NotificationsPage";
+import ActiveLogsMarketplace from "../pages/marketplace/ActiveLogsMarketplace";
+import ActiveLogsProductDetails from "../pages/marketplace/ActiveLogsProductDetails";
+import MyPurchases from "../pages/marketplace/MyPurchases";
 
 function AppRoutes() {
   return (
@@ -55,6 +59,7 @@ function AppRoutes() {
             <Route path="/admin/purchases" element={<PurchasesPage />} />
             <Route path="/admin/transactions" element={<TransactionsPage />} />
             <Route path="/admin/inventory" element={<InventoryPage />} />
+            <Route path="/admin/active-logs" element={<ActiveLogsPage />} />
             <Route path="/admin/payments" element={<PaymentsPage />} />
             <Route path="/admin/staff" element={<StaffPage />} />
             <Route
@@ -105,14 +110,24 @@ function AppRoutes() {
             <Route path="/deposit" element={<Deposit />} />
             <Route path="/notifications" element={<Notifications />} />
             <Route path="/help-center" element={<HelpCenter />} />
-            {/* Renamed from "Active SMS" to "Active Logs". The old path keeps
-                working via a redirect so existing links never hit a 404. */}
-            <Route path="/active-logs" element={<ActiveSMS />} />
+            {/* Active SMS: retrieve verification codes for purchased numbers.
+                This is a customer utility, NOT the marketplace. */}
+            <Route path="/active-sms" element={<ActiveSMS />} />
+            {/* Old links to /active-logs used to mean Active SMS; anyone
+                following one should land on the SMS page, not the shop. */}
             <Route
-              path="/active-sms"
-              element={<Navigate to="/active-logs" replace />}
+              path="/active-sms/*"
+              element={<Navigate to="/active-sms" replace />}
             />
             <Route path="/security" element={<Security />} />
+            {/* The marketplace uses the SAME dashboard shell as every other
+                customer page - one sidebar, one consistent layout. */}
+            <Route path="/active-logs" element={<ActiveLogsMarketplace />} />
+            <Route
+              path="/active-logs/:id"
+              element={<ActiveLogsProductDetails />}
+            />
+            <Route path="/my-purchases" element={<MyPurchases />} />
           </Route>
         </Route>
         {/* Unknown URLs get a real 404 instead of silently bouncing to "/". */}

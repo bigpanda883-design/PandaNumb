@@ -1,69 +1,207 @@
+/* -----------------------------------------------------------------------------
+   Mobile bottom navigation - iOS 26 / safe-area aware
+   -----------------------------------------------------------------------------
+   THE ACTUAL BUG (not a missing padding)
+
+   `position: fixed; bottom: 0` is NOT the bottom of the screen on iPhone. With
+   `viewport-fit=cover` (see index.html) the viewport includes the home-indicator
+   strip, so the bar's border box covers that strip too. On iOS 26.1 the strip is
+   taller than the ~6px of bottom padding that used to sit there, so the icons and
+   labels were pushed up into the middle of the bar and the strip itself showed as
+   an empty white band underneath them.
+
+   The bottom edge of the bar must therefore still be flush with the screen
+   (`bottom: 0`), but the bar's own content has to START above the indicator. That
+   is what the `--nav-inset` variable below does: it is subtracted from the bar's
+   padding so the surface reaches the very bottom of the display, while the five
+   items are laid out above the indicator.
+
+   A second source of the white gap was the scroll layer: the bar is fixed, so it
+   is removed from the document flow and content ran underneath it while the
+   page's bottom padding (set in Dashboard.css) did not account for the inset.
+   Dashboard.css and DashboardHome.css now reserve `--nav-clearance`, which is
+   defined once here so the bar and the page insets can never drift apart.
+
+   Android / desktop: env(safe-area-inset-bottom) resolves to 0 when there is no
+   cutout, so `--nav-inset` is 0 and the bar is exactly as before.
+   -------------------------------------------------------------------------- */
+
 .mobile-bottom-nav {
   display: none;
 }
 
+/* Full height of the bar: 8px + icon pill (26px) + 2px gap + label (≈11px)
+   + 8px = 56px, plus whatever the device reports as a bottom safe area. */
+:root {
+  --bottom-nav-height: 56px;
+  --bottom-nav-inset: env(safe-area-inset-bottom, 0px);
+  /* Height of the whole bar including the safe-area strip. */
+  --bottom-nav-total-height: calc(
+    var(--bottom-nav-height) + var(--bottom-nav-inset)
+  );
+  /* Space a scrolling page must leave free so its last row is never hidden
+     behind the bar. 16px of breathing room on top of the bar. */
+  --bottom-nav-clearance: calc(var(--bottom-nav-total-height) + 16px);
+  --bottom-nav-safe-left: env(safe-area-inset-left, 0px);
+  --bottom-nav-safe-right: env(safe-area-inset-right, 0px);
+}
+
 @media (max-width: 768px) {
   .mobile-bottom-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-around;
     position: fixed;
-    right: 0;
+    /* Flush with the physical bottom edge of the display - the safe-area strip
+       belongs to the bar, not to the page behind it. */
     bottom: 0;
     left: 0;
+    right: 0;
     z-index: 1000;
-    height: 64px;
+
+    display: flex;
+    align-items: stretch;
+    /* space-between + flex: 1 items keeps the five tabs evenly distributed and
+       inside the viewport. No overflow, so no horizontal scrolling. */
+    justify-content: space-between;
+    flex-wrap: nowrap;
+
+    height: var(--bottom-nav-total-height);
+    box-sizing: border-box;
+    min-width: 0;
+
     border-top: 1px solid #e2e8f0;
     background-color: #ffffff;
-    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
-    box-sizing: border-box;
+
+    /* Top padding keeps the items clear of the hairline border; the bottom
+       padding is the device inset, so the icons sit ABOVE the home indicator
+       and the surface behind them still reaches the screen edge.
+       Left/right inset covers landscape on iPhone (notched edge). */
+    padding: 8px calc(8px + var(--bottom-nav-safe-right))
+      var(--bottom-nav-inset) calc(8px + var(--bottom-nav-safe-left));
+
+    /* The bar owns its own scroll context: tapping/panning in it can never
+       scroll the page behind it, which is what caused a stray strip of
+       background to appear in the first place. */
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+    /* iOS: the bar is the bottom-most chrome; make it block touch-through so a
+       tap on the empty safe-area strip does not hit the content underneath. */
+    touch-action: manipulation;
+
+    /* Keep the bar above the on-screen keyboard / edge swipe shadow. */
+    transform: translateZ(0);
+    -webkit-transform: translateZ(0);
   }
 
+  /* The label row is a fixed height for every tab so all five labels share one
+     baseline, and the icons/pills line up exactly. */
   .mobile-nav-item {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    flex: 1;
-    gap: 3px;
+    justify-content: flex-start;
+    gap: 2px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    border-radius: 10px;
     text-decoration: none;
+    color: inherit;
+    overflow: hidden;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .icon-pill {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 48px;
-    height: 28px;
-    border-radius: 14px;
+    flex: 0 0 auto;
+    width: 40px;
+    height: 26px;
+    border-radius: 13px;
     background-color: transparent;
     transition: background-color 0.2s ease-in-out;
   }
 
   .mobile-nav-icon {
-    width: 20px;
-    height: 20px;
+    width: 19px;
+    height: 19px;
     color: #64748b;
     stroke-width: 1.9;
+    transition: color 0.2s ease-in-out;
   }
 
   .mobile-nav-label {
+    display: block;
+    width: 100%;
+    height: 12px;
+    max-width: 100%;
+    overflow: hidden;
     color: #64748b;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 500;
-    line-height: 1.1;
+    line-height: 12px;
+    letter-spacing: -0.01em;
+    text-align: center;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    transition: color 0.2s ease-in-out;
   }
 
+  /* Active tab: filled pill + blue icon + blue, bolder label. */
   .mobile-nav-item.active .icon-pill {
     background-color: #e0edff;
   }
 
-  .mobile-nav-item.active .mobile-nav-icon,
-  .mobile-nav-item.active .mobile-nav-label {
+  .mobile-nav-item.active .mobile-nav-icon {
     color: #0066ff;
+    stroke-width: 2.1;
   }
 
   .mobile-nav-item.active .mobile-nav-label {
-    font-weight: 600;
+    color: #0066ff;
+    font-weight: 700;
+  }
+
+  .mobile-nav-item:active .icon-pill {
+    background-color: #eef4ff;
+  }
+
+  .mobile-nav-item:focus-visible {
+    outline: 2px solid #0066ff;
+    outline-offset: -2px;
+  }
+}
+
+/* Very small devices (iPhone SE, 320px) - keep five tabs from crowding. */
+@media (max-width: 360px) {
+  .mobile-bottom-nav {
+    padding-left: calc(4px + var(--bottom-nav-safe-left));
+    padding-right: calc(4px + var(--bottom-nav-safe-right));
+  }
+
+  .icon-pill {
+    width: 34px;
+  }
+
+  .mobile-nav-icon {
+    width: 18px;
+    height: 18px;
+  }
+
+  .mobile-nav-label {
+    font-size: 9.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .icon-pill,
+  .mobile-nav-icon,
+  .mobile-nav-label {
+    transition: none;
   }
 }
