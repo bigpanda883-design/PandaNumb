@@ -715,7 +715,7 @@ function Buy() {
           transaction?.title ||
           `${purchasedNumber.service} number ${purchasedNumber.number}`,
         amount: -purchasePrice,
-        path: "/my-numbers",
+        path: "/my-purchases?tab=numbers",
         reference: transaction?.reference || number.id,
       });
 
@@ -723,11 +723,12 @@ function Buy() {
         type: "purchase",
         title: "Number purchased",
         description: `${purchasedNumber.service} number ${purchasedNumber.number} is ready.`,
-        path: "/my-numbers",
+        path: "/my-purchases?tab=numbers",
       });
 
       setIsSubmitting(false);
-      navigate("/my-numbers", { state: { openNumber: purchasedNumber } });
+      // My Numbers is retired: the new number opens straight from My Purchases.
+      navigate(`/my-purchases?tab=numbers&number=${encodeURIComponent(number.id)}`);
     } catch (error) {
       setIsSubmitting(false);
       setPurchaseError({

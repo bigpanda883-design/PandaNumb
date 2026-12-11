@@ -27,14 +27,31 @@ import {
   FiStar,
   FiX,
 } from "react-icons/fi";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   fetchMarketplaceCategories,
   fetchMarketplaceProducts,
 } from "../../services/apiClient";
 import { AppLogo } from "./AppLogo";
 import { CATEGORY_FALLBACK, categoryLabel, formatMoney } from "./shared";
+import {
+  AccountMarketplace,
+  TelegramMarketplace,
+} from "./ProviderSections";
+import { useBalance } from "../../hooks/useBalance";
 import "../../CSS/dashboard/pages/UserActiveLogs.css";
+
+/**
+ * The marketplace has TWO purposes only: browse accounts and Telegram products.
+ * Every purchase history view (My Orders, My Telegram Orders, Purchase History,
+ * Local Marketplace) lives in the ONE My Purchases page. The local product
+ * catalogue keeps its endpoint for admin-created stock, but it is no longer a
+ * user-facing section.
+ */
+const TABS = [
+  { id: "accounts", label: "Buy Account" },
+  { id: "telegram", label: "Telegram Accounts" },
+];
 
 const PRICE_FILTERS = [
   { id: "", label: "Any price", min: 0, max: Infinity },
@@ -145,6 +162,15 @@ function ProductCard({ product, categories }) {
 }
 
 function ActiveLogsMarketplace() {
+  // ?tab=telegram deep-links the Telegram section (kept for bookmarks).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get("tab") === "telegram" ? "telegram" : "accounts";
+  const isLocalMarketplace = tab === "marketplace";
+  const selectTab = (id) => {
+    if (id === "accounts") setSearchParams({}, { replace: true });
+    else setSearchParams({ tab: id }, { replace: true });
+  };
+  const { balance } = useBalance();
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -198,12 +224,23 @@ function ActiveLogsMarketplace() {
     Promise.resolve()
       .then(() => {
         if (requestRef.current === id) setLoading(true);
-        return fetchMarketplaceProducts({
-          search,
-          category,
-          availability,
-          signal: controller.signal,
-        });
+        // The local catalogue (admin-stocked products) is still fully served by
+        // its endpoint, but it is no longer a user-facing section - only fetch
+        // it when the Local Marketplace view is opened.
+        if (isLocalMarketplace) {
+          return fetchMarketplaceProducts({
+            search,
+            category,
+            availability,
+            signal: controller.signal,
+          });
+        }
+        return fetchMarketplaceCategories({ signal: controller.signal }).then(
+          (payload) => ({
+            items: [],
+            categories: payload?.categories || [],
+          }),
+        );
       })
       .then((payload) => {
         if (requestRef.current !== id) return;
@@ -221,7 +258,7 @@ function ActiveLogsMarketplace() {
         if (requestRef.current === id) setLoading(false);
       });
     return () => controller.abort();
-  }, [search, category, availability, reloadKey]);
+  }, [search, category, availability, reloadKey, isLocalMarketplace]);
 
   const allProducts = useMemo(() => data?.items || [], [data]);
   const categoryCounts = data?.categories || [];
@@ -302,67 +339,11 @@ function ActiveLogsMarketplace() {
 
   const refresh = () => setReloadKey((value) => value + 1);
 
-  const isFirstLoad = loading && !data;
-
-  return (
-    <section className="user-activelogs-page">
-      {/* Hero + search */}
-      <header className="al-hero">
-        <div className="al-hero-copy">
-          <span className="al-hero-eyebrow">
-            <FiShoppingBag /> ACTIVE LOGS MARKETPLACE
-          </span>
-          <h1>Buy verified digital accounts &amp; logs</h1>
-          <p>
-            Browse WhatsApp, Telegram, Instagram, Facebook, TikTok and Gmail
-            products. Pay instantly from your Panda wallet and get your access
-            details securely.
-          </p>
-          <div className="al-hero-actions">
-            <Link to="/my-purchases" className="al-cta-ghost">
-              My purchases <FiArrowRight />
-            </Link>
-            <Link to="/deposit" className="al-cta-ghost">
-              Fund wallet <FiArrowRight />
-            </Link>
-          </div>
-        </div>
-
-        <form
-          className="al-search-bar"
-          role="search"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setSearch(draft.trim());
-          }}
-        >
-          <FiSearch aria-hidden="true" />
-          <input
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="Search by product name or application…"
-            aria-label="Search products by name or application"
-          />
-          {draft ? (
-            <button
-              type="button"
-              className="al-search-clear"
-              aria-label="Clear search"
-              onClick={() => {
-                setDraft("");
-                setSearch("");
-              }}
-            >
-              <FiX />
-            </button>
-          ) : null}
-          <button type="submit" className="al-search-submit">
-            Search
-          </button>
-        </form>
-      </header>
-
-      {/* Categories */}
+  // The provider sections (Buy Account / Telegram) render themselves. This is
+  // only the legacy local catalogue, reachable solely from the search bar; it is
+  // no longer one of the marketplace tabs.
+  const renderLocalMarketplace = () => (
+    <>
       <nav className="al-categories" aria-label="Application categories">
         <button
           type="button"
@@ -401,7 +382,6 @@ function ActiveLogsMarketplace() {
         })}
       </nav>
 
-      {/* Filters */}
       <div className="al-toolbar">
         <div className="al-filter-group" aria-label="Price filter">
           <span className="al-filter-label">
@@ -439,11 +419,7 @@ function ActiveLogsMarketplace() {
 
         <div className="al-toolbar-right">
           {activeFilters ? (
-            <button
-              type="button"
-              className="al-clear-filters"
-              onClick={clearFilters}
-            >
+            <button type="button" className="al-clear-filters" onClick={clearFilters}>
               <FiX /> Clear all
             </button>
           ) : null}
@@ -482,97 +458,147 @@ function ActiveLogsMarketplace() {
             Try again
           </button>
         </div>
-      ) : isFirstLoad ? (
+      ) : loading && !data ? (
         <div className="al-state">
           <FiLoader className="al-spin" />
           <p>Loading the marketplace…</p>
         </div>
       ) : (
-        <>
-          {/* Curated rows are only useful once the catalogue is big enough that
-              they surface something the grouped list does not already show at
-              the top. With a small shop they would just repeat every product
-              three times. */}
-          {!activeFilters &&
-          allProducts.length > 6 &&
-          newArrivals.length > 0 ? (
-            <ProductRow
-              title="New arrivals"
-              subtitle="Fresh stock just added by the admin"
-              icon={FiClock}
-              products={newArrivals}
-              categories={categories}
-            />
-          ) : null}
+        <section className="al-results">
+          <header className="al-results-head">
+            <div>
+              <h2>{search ? `Results for “${search}”` : "All products"}</h2>
+              <p>
+                {products.length} product{products.length === 1 ? "" : "s"}
+                {category ? ` in ${categoryLabel(categories, category)}` : ""}
+              </p>
+            </div>
+          </header>
 
-          {!activeFilters && allProducts.length > 6 && popular.length > 0 ? (
-            <ProductRow
-              title="Popular products"
-              subtitle="What other buyers are picking"
-              icon={FiStar}
-              products={popular}
-              categories={categories}
-            />
-          ) : null}
-
-          {/* "Recently added" is intentionally gone: the grouped catalogue below
-              is already sorted newest-first inside each category, so a separate
-              row of the same products added nothing but repetition. */}
-
-          {/* Full catalogue */}
-          <section className="al-results">
-            <header className="al-results-head">
-              <div>
-                <h2>{search ? `Results for “${search}”` : "All products"}</h2>
-                <p>
-                  {products.length} product{products.length === 1 ? "" : "s"}
-                  {category ? ` in ${categoryLabel(categories, category)}` : ""}
-                </p>
-              </div>
-            </header>
-
-            {products.length === 0 ? (
-              <div className="al-state">
-                <FiSearch />
-                <h3>No products match your search</h3>
-                <p>
-                  Try a different keyword, or clear the category, price and
-                  stock filters.
-                </p>
-                <button
-                  type="button"
-                  className="al-primary-button"
-                  onClick={clearFilters}
-                >
-                  Clear filters
-                </button>
-              </div>
-            ) : (
-              /* Products grouped under their category, each group led by a blue
-                 gradient header - the structure in the approved design. */
-              <div className="al-catalogue">
-                {categoryGroups.map((group) => (
-                  <section key={group.id} className="al-group">
-                    <h2 className="al-group-header">
-                      {group.label.toUpperCase()}
-                      <span>{group.items.length}</span>
-                    </h2>
-                    <div className="al-product-grid">
-                      {group.items.map((product) => (
-                        <ProductCard
-                          key={product.id}
-                          product={product}
-                          categories={categories}
-                        />
-                      ))}
-                    </div>
-                  </section>
-                ))}
-              </div>
-            )}
-          </section>
-        </>
+          {products.length === 0 ? (
+            <div className="al-state">
+              <FiSearch />
+              <h3>No products match your search</h3>
+              <p>
+                Try a different keyword, or clear the category, price and stock
+                filters.
+              </p>
+              <button
+                type="button"
+                className="al-primary-button"
+                onClick={clearFilters}
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div className="al-catalogue">
+              {categoryGroups.map((group) => (
+                <section key={group.id} className="al-group">
+                  <h2 className="al-group-header">
+                    {group.label.toUpperCase()}
+                    <span>{group.items.length}</span>
+                  </h2>
+                  <div className="al-product-grid">
+                    {group.items.map((product) => (
+                      <ProductCard
+                        key={product.id}
+                        product={product}
+                        categories={categories}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </section>
       )}
+    </>
+  );
+
+  return (
+    <section className="user-activelogs-page">
+      {/* Hero + search */}
+      <header className="al-hero">
+        <div className="al-hero-copy">
+          <span className="al-hero-eyebrow">
+            <FiShoppingBag /> ACTIVE LOGS MARKETPLACE
+          </span>
+          <h1>Buy verified digital accounts &amp; logs</h1>
+          <p>
+            Buy accounts and Telegram products with your Panda wallet. Prices and
+            stock come straight from the provider, and every purchase you make is
+            kept in My Purchases.
+          </p>
+          <div className="al-hero-actions">
+            <Link to="/my-purchases" className="al-cta-ghost">
+              My purchases <FiArrowRight />
+            </Link>
+            <Link to="/deposit" className="al-cta-ghost">
+              Fund wallet <FiArrowRight />
+            </Link>
+          </div>
+        </div>
+
+        <form
+          className="al-search-bar"
+          role="search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setSearch(draft.trim());
+            if (tab !== "marketplace") selectTab("marketplace");
+          }}
+        >
+          <FiSearch aria-hidden="true" />
+          <input
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            placeholder="Search by product name or application…"
+            aria-label="Search products by name or application"
+          />
+          {draft ? (
+            <button
+              type="button"
+              className="al-search-clear"
+              aria-label="Clear search"
+              onClick={() => {
+                setDraft("");
+                setSearch("");
+              }}
+            >
+              <FiX />
+            </button>
+          ) : null}
+          <button type="submit" className="al-search-submit">
+            Search
+          </button>
+        </form>
+      </header>
+
+      {/* Sections of the marketplace */}
+      <nav className="al-tabs" aria-label="Marketplace sections">
+        {TABS.map((entry) => (
+          <button
+            key={entry.id}
+            type="button"
+            className={`al-tab${tab === entry.id ? " active" : ""}`}
+            aria-pressed={tab === entry.id}
+            onClick={() => selectTab(entry.id)}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </nav>
+
+      {tab === "accounts" ? <AccountMarketplace balance={balance} /> : null}
+      {tab === "telegram" ? <TelegramMarketplace balance={balance} /> : null}
+
+      {tab === "marketplace" ? (
+        <div className="al-local-marketplace" hidden={!isLocalMarketplace}>
+          {renderLocalMarketplace()}
+        </div>
+      ) : null}
     </section>
   );
 }

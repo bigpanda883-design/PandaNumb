@@ -62,8 +62,8 @@ function NotFound() {
               <FiSearch aria-hidden="true" />
               Buy a number
             </Link>
-            <Link className="notfound-link" to="/my-numbers">
-              My numbers
+            <Link className="notfound-link" to="/my-purchases">
+              My Purchases
             </Link>
             <Link className="notfound-link" to="/transactions">
               Transactions

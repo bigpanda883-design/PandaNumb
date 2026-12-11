@@ -25,7 +25,6 @@ const mainItems = [
   ["Buy", "/buy", FiSmartphone],
   ["Active Logs", "/active-logs", FiShoppingBag],
   ["My Purchases", "/my-purchases", FiPackage],
-  ["My Numbers", "/my-numbers", FiCreditCard],
   ["Transactions", "/transactions", FiRepeat],
   ["Profile", "/profile", FiUser],
 ];

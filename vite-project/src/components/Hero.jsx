@@ -166,7 +166,7 @@ const HeroSection = () => {
             </div>
 
             <div className="my-numbers-box">
-              <span className="box-title">My Numbers</span>
+              <span className="box-title">My Purchases</span>
               <div className="number-row">
                 <div className="avatar-square">NG</div>
                 <div className="number-info">

@@ -167,7 +167,7 @@ const CTA = () => {
       url: "pandanumbers.app/numbers",
       desktopContent: (
         <div className="preview-card-body">
-          <h4 className="card-heading">My Numbers</h4>
+          <h4 className="card-heading">My Purchases</h4>
           <div className="numbers-list">
             <div className="number-card">
               <div>
@@ -188,7 +188,7 @@ const CTA = () => {
       ),
       mobileContent: (
         <div className="mobile-card-body">
-          <h5 className="card-heading">My Numbers</h5>
+          <h5 className="card-heading">My Purchases</h5>
           <div className="numbers-list compact">
             <div className="number-card sm">
               <div>
@@ -245,7 +245,7 @@ const CTA = () => {
             className={`tab-btn ${activeTab === "numbers" ? "active" : ""}`}
             onClick={() => setActiveTab("numbers")}
           >
-            My Numbers
+            My Purchases
           </button>
         </div>
       </div>

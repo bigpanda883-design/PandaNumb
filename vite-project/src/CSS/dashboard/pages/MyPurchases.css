@@ -1,0 +1,342 @@
+/* =============================================================================
+   My Purchases - the ONE purchase history page
+   -----------------------------------------------------------------------------
+   Reuses the Active Logs card language (.al-purchase-*) and only adds what this
+   page needs: category tabs, the OTP / credential detail blocks and status
+   pills. Light and dark mode both follow the dashboard tokens.
+   ========================================================================== */
+
+.mp-page {
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+/* ---- category tabs ------------------------------------------------------- */
+.mp-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 4px 0 18px;
+  padding: 4px 2px 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mp-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.mp-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 9px 16px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: #fff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.mp-tab span {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.mp-tab:hover {
+  border-color: #bfdbfe;
+  color: #0066ff;
+}
+
+.mp-tab.is-active {
+  border-color: #0066ff;
+  background: #0066ff;
+  color: #fff;
+}
+
+.mp-tab.is-active span {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+/* ---- status pill -------------------------------------------------------- */
+.mp-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mp-status svg {
+  width: 12px;
+  height: 12px;
+}
+
+.mp-status.is-ok {
+  background: #e9f9f1;
+  color: #0d8a58;
+}
+
+.mp-status.is-wait {
+  background: #fff7e6;
+  color: #a16207;
+}
+
+.mp-status.is-bad {
+  background: #fdecef;
+  color: #b8324a;
+}
+
+.mp-status.is-muted {
+  background: #eef2f7;
+  color: #64748b;
+}
+
+/* ---- details blocks ----------------------------------------------------- */
+.mp-details {
+  padding: 4px 6px 6px;
+  border-top: 1px solid #eef2f7;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.mp-detail-grid div {
+  min-width: 0;
+}
+
+.mp-detail-grid dt {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mp-detail-grid dd {
+  margin: 3px 0 0;
+  color: #0f172a;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mp-otp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 16px;
+  border: 1px solid #b7ebd0;
+  border-radius: 12px;
+  background: #f3fdf8;
+}
+
+.mp-otp-box span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #0d8a58;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.mp-otp-box strong {
+  color: #0f172a;
+  font-size: 24px;
+  letter-spacing: 0.12em;
+}
+
+.mp-otp-box small {
+  color: #64748b;
+  font-size: 11px;
+}
+
+.mp-otp-box.is-waiting {
+  border-color: #fde68a;
+  background: #fffbeb;
+}
+
+.mp-otp-box.is-waiting span {
+  color: #a16207;
+}
+
+.mp-otp-box.is-waiting p {
+  margin: 2px 0 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mp-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.mp-note.is-error {
+  color: #b8324a;
+}
+
+.mp-masked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.mp-credential {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.mp-credential small {
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.mp-credential div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mp-credential code {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.mp-card .al-purchase-thumb .app-logo {
+  border-radius: 12px;
+}
+
+/* ---- responsive --------------------------------------------------------- */
+@media (max-width: 640px) {
+  .mp-details {
+    padding: 4px 0 2px;
+  }
+
+  .mp-otp-box strong {
+    font-size: 20px;
+  }
+
+  .mp-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- dark mode ---------------------------------------------------------- */
+html[data-theme="dark"] .dashboard-app .mp-tab {
+  border-color: #24344f;
+  background: #131d2f;
+  color: #b6c4d8;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-tab span {
+  background: #1b2740;
+  color: #93a3b8;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-tab.is-active {
+  border-color: #3b82f6;
+  background: #1d4ed8;
+  color: #fff;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-details {
+  border-top-color: #24344f;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-detail-grid dd {
+  color: #e6edf7;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-otp-box {
+  border-color: #1f5a44;
+  background: #102a22;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-otp-box strong {
+  color: #e6edf7;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-otp-box.is-waiting {
+  border-color: #6b5317;
+  background: #2a2312;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-otp-box.is-waiting p {
+  color: #b6c4d8;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-credential code {
+  border-color: #24344f;
+  background: #0f1729;
+  color: #e6edf7;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-status.is-ok {
+  background: #10322a;
+  color: #5fe0a6;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-status.is-wait {
+  background: #322712;
+  color: #fbbf24;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-status.is-bad {
+  background: #3a1520;
+  color: #ff8aa1;
+}
+
+html[data-theme="dark"] .dashboard-app .mp-status.is-muted {
+  background: #1b2740;
+  color: #93a3b8;
+}

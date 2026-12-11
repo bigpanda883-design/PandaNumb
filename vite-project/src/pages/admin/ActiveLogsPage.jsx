@@ -22,6 +22,8 @@ import {
   FiClock,
   FiDollarSign,
   FiEdit2,
+  FiEye,
+  FiEyeOff,
   FiImage,
   FiPackage,
   FiPlus,
@@ -32,6 +34,7 @@ import {
   FiTrash2,
   FiUploadCloud,
   FiX,
+  FiZap,
 } from "react-icons/fi";
 import {
   addAdminMarketplaceStock,
@@ -42,6 +45,7 @@ import {
   saveAdminMarketplaceProduct,
 } from "../../services/apiClient";
 import useAsyncResource from "../../hooks/useAsyncResource";
+import AdminProviderMarketplace from "./AdminProviderMarketplace";
 import { formatDate, formatNaira, formatNumber } from "./format";
 import {
   EmptyState,
@@ -67,6 +71,140 @@ const AVAILABILITY = {
 function AvailabilityBadge({ availability }) {
   const meta = AVAILABILITY[availability] || AVAILABILITY.disabled;
   return <span className={`admin-status-tag ${meta.tone}`}>{meta.label}</span>;
+}
+
+/** Below this many units left, the card calls it out next to the stock figure. */
+const LOW_STOCK_AT = 5;
+
+/**
+ * One catalogue card.
+ *
+ * A compact tile was used before: the status badge floated over the image and
+ * the "out of stock" / broken-unit warnings overlapped each other on narrow
+ * cards, and two products with different description lengths made the grid rows
+ * uneven. Here the status sits in a normal header row beside the category, the
+ * image is a fixed 56px thumbnail, and the body is clamped so every card in a
+ * row is the same height.
+ */
+function ProductCard({
+  product,
+  categories,
+  index,
+  busy,
+  onEdit,
+  onDelete,
+  onToggleStatus,
+}) {
+  const lowStock =
+    product.availability === "low_stock" ||
+    (product.availability === "available" &&
+      Number(product.stock) <= LOW_STOCK_AT);
+
+  return (
+    <article
+      className={`alt-product-card admin-row-in${product.status === "disabled" ? " is-disabled" : ""}`}
+      style={{ "--row-index": index }}
+    >
+      <header className="alt-product-card-head">
+        <div className="alt-product-thumb">
+          <img
+            src={product.imageUrl || undefined}
+            alt=""
+            loading="lazy"
+            data-broken={product.imageUrl ? undefined : "true"}
+            onError={(event) => {
+              event.currentTarget.dataset.broken = "true";
+            }}
+          />
+          {product.imageUrl ? null : (
+            <span className="alt-product-fallback">
+              <FiImage />
+            </span>
+          )}
+        </div>
+        <div className="alt-product-identity">
+          <span className="alt-product-cat">
+            {categoryLabel(categories, product.category)}
+          </span>
+          <h3 title={product.name}>{product.name}</h3>
+        </div>
+        <AvailabilityBadge availability={product.availability} />
+      </header>
+
+      <p className="alt-product-desc">{product.description}</p>
+
+      {product.status === "active" ? (
+        <div className="alt-product-price-row">
+          <div className="alt-product-price">
+            <strong>{formatNaira(product.price)}</strong>
+            {Number(product.compareAtPrice) > Number(product.price) ? (
+              <s>{formatNaira(product.compareAtPrice)}</s>
+            ) : null}
+          </div>
+          {product.featured ? (
+            <span className="alt-product-flag">
+              <FiZap /> Featured
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
+      <dl className="alt-product-stats">
+        <div className="alt-stat-box">
+          <dt>Stock</dt>
+          <dd className={lowStock ? "is-low" : product.stock === 0 ? "is-out" : ""}>
+            {formatNumber(product.stock)}
+          </dd>
+        </div>
+        <div className="alt-stat-box">
+          <dt>Sold</dt>
+          <dd>{formatNumber(product.soldCount)}</dd>
+        </div>
+        <div className="alt-stat-box">
+          <dt>Revenue</dt>
+          <dd>{formatNaira(product.revenue)}</dd>
+        </div>
+      </dl>
+
+      {!product.secretsHealthy ? (
+        <p className="alt-product-broken">
+          <FiAlertTriangle /> {product.brokenStock} unit(s) cannot be read and
+          will not be sold.
+        </p>
+      ) : null}
+
+      <footer className="alt-product-actions">
+        <button
+          type="button"
+          className="admin-ghost-button"
+          onClick={() => onEdit(product)}
+        >
+          <FiEdit2 /> Edit
+        </button>
+        <button
+          type="button"
+          className="admin-ghost-button"
+          onClick={() => onToggleStatus(product)}
+          disabled={busy}
+          title={
+            product.status === "active"
+              ? "Hide this product from buyers"
+              : "Show this product to buyers"
+          }
+        >
+          {product.status === "active" ? <FiEyeOff /> : <FiEye />}
+          {product.status === "active" ? "Disable" : "Enable"}
+        </button>
+        <button
+          type="button"
+          className="admin-link-button danger"
+          onClick={() => onDelete(product)}
+        >
+          <FiTrash2 /> Delete
+        </button>
+      </footer>
+    </article>
+  );
 }
 
 function StatusFilterChips({ value, onChange }) {
@@ -649,6 +787,39 @@ function ActiveLogsPage() {
     await Promise.all([reload(), history.reload()]);
   };
 
+  // A sold product cannot be erased (its purchase history is a customer
+  // record), so "disable" is the everyday way to pull one off the shelf.
+  const handleToggleStatus = async (product) => {
+    setBusy(true);
+    try {
+      const next = product.status === "active" ? "disabled" : "active";
+      await saveAdminMarketplaceProduct({
+        id: product.id,
+        name: product.name,
+        category: product.category,
+        imageUrl: product.imageUrl,
+        description: product.description,
+        price: product.price,
+        status: next,
+      });
+      setNotice({
+        tone: "success",
+        message:
+          next === "active"
+            ? `"${product.name}" is now visible to buyers.`
+            : `"${product.name}" was disabled and hidden from buyers.`,
+      });
+      await reload();
+    } catch (toggleError) {
+      setNotice({
+        tone: "error",
+        message: toggleError?.message || "This product could not be updated.",
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDelete = async () => {
     if (!deleting) return;
     setBusy(true);
@@ -801,71 +972,16 @@ function ActiveLogsPage() {
           <>
             <div className="alt-product-grid">
               {items.map((product, index) => (
-                <article
+                <ProductCard
                   key={product.id}
-                  className="alt-product-card admin-row-in"
-                  style={{ "--row-index": index }}
-                >
-                  <div className="alt-product-media">
-                    {product.imageUrl ? (
-                      <img src={product.imageUrl} alt="" loading="lazy" />
-                    ) : (
-                      <span className="alt-product-fallback">
-                        <FiImage />
-                      </span>
-                    )}
-                    <AvailabilityBadge availability={product.availability} />
-                    {!product.secretsHealthy ? (
-                      <span
-                        className="alt-product-warning"
-                        title="Some access details could not be verified"
-                      >
-                        <FiAlertTriangle /> {product.brokenStock} unavailable
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="alt-product-body">
-                    <span className="alt-product-cat">
-                      {categoryLabel(categories, product.category)}
-                    </span>
-                    <h3>{product.name}</h3>
-                    <p>{product.description}</p>
-                    <dl className="alt-product-stats">
-                      <div>
-                        <dt>Price</dt>
-                        <dd>{formatNaira(product.price)}</dd>
-                      </div>
-                      <div>
-                        <dt>Stock</dt>
-                        <dd>{formatNumber(product.stock)}</dd>
-                      </div>
-                      <div>
-                        <dt>Sold</dt>
-                        <dd>{formatNumber(product.soldCount)}</dd>
-                      </div>
-                      <div>
-                        <dt>Revenue</dt>
-                        <dd>{formatNaira(product.revenue)}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <div className="alt-product-actions">
-                    <button
-                      type="button"
-                      className="admin-ghost-button"
-                      onClick={() => setFormOpen({ initial: product })}
-                    >
-                      <FiEdit2 /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      className="admin-link-button danger"
-                      onClick={() => setDeleting(product)}
-                    >
-                      <FiTrash2 /> Delete
-                    </button>
-                  </div>
-                </article>
+                  product={product}
+                  categories={categories}
+                  index={index}
+                  busy={busy}
+                  onEdit={(entry) => setFormOpen({ initial: entry })}
+                  onDelete={(entry) => setDeleting(entry)}
+                  onToggleStatus={handleToggleStatus}
+                />
               ))}
             </div>
             <p className="admin-table-footnote">
@@ -885,6 +1001,10 @@ function ActiveLogsPage() {
         error={history.error}
         onReload={history.refresh}
       />
+
+      {/* Provider-backed catalogue and orders (Yankee Verify). Sits alongside
+          the local product management above - it does not replace it. */}
+      <AdminProviderMarketplace />
 
       {formOpen ? (
         <ProductForm

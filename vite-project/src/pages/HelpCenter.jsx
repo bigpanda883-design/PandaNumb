@@ -44,7 +44,7 @@ const faqData = [
     id: "no-otp",
     question: "What happens if I do not receive an OTP?",
     answer:
-      "Open the number in My Numbers and tap Refresh. If no code arrives within the waiting window, contact support and we will resolve it.",
+    "Open the number in My Purchases and tap Refresh. If no code arrives within the waiting window, contact support and we will resolve it.",
   },
   {
     id: "contact-support",
@@ -56,7 +56,7 @@ const faqData = [
     id: "history",
     question: "Can I see my previous purchases?",
     answer:
-      "Yes. Every purchase and wallet movement is listed under Transactions, and every number you bought stays in My Numbers.",
+    "Yes. Every purchase and wallet movement is listed under Transactions, and every number you bought stays in My Purchases.",
   },
 ];
 

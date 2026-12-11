@@ -131,3 +131,23 @@ export function describePurchaseFailure(failure) {
     needsDeposit: false,
   };
 }
+/* ---- Central "My Purchases" destination --------------------------------
+ * Part 9 of the dashboard contract: Purchase History, My Purchases, Purchases,
+ * View Purchases, Account/Telegram Purchase History all lead to ONE page. These
+ * helpers keep every link and redirect in the app pointing at the same URL with
+ * the matching category tab preselected - no second purchase-history page.
+ */
+
+export const MY_PURCHASES_PATH = "/my-purchases";
+
+/** Deep link to My Purchases, optionally on a specific tab. */
+export function myPurchasesLink(tab) {
+  return tab && tab !== "all"
+    ? `${MY_PURCHASES_PATH}?tab=${encodeURIComponent(tab)}`
+    : MY_PURCHASES_PATH;
+}
+
+/** A router redirect target for legacy purchase-history URLs. */
+export function myPurchasesRedirect(tab) {
+  return { pathname: MY_PURCHASES_PATH, search: tab && tab !== "all" ? `?tab=${tab}` : "" };
+}

@@ -6,7 +6,6 @@ import Buy from "../pages/Buy";
 import DashboardHome from "../pages/DashboardHome";
 import Deposit from "../pages/Deposit";
 import HelpCenter from "../pages/HelpCenter";
-import MyNumbers from "../pages/MyNumbers";
 import Notifications from "../pages/Notifications";
 import Profile from "../pages/Profile";
 import Security from "../pages/Security";
@@ -104,7 +103,13 @@ function AppRoutes() {
                 flow - the service id only preselects it, so a dashboard card
                 lands directly on that service's country list. */}
             <Route path="/buy/:serviceId" element={<Buy />} />
-            <Route path="/my-numbers" element={<MyNumbers />} />
+            {/* My Numbers is retired as a page. The number purchase records and
+                OTP endpoints are untouched - the history now lives in My
+                Purchases, so old links land on its Numbers tab. */}
+            <Route
+              path="/my-numbers"
+              element={<Navigate to="/my-purchases?tab=numbers" replace />}
+            />
             <Route path="/transactions" element={<Transactions />} />
             <Route path="/profile" element={<Profile />} />
             <Route path="/deposit" element={<Deposit />} />
@@ -128,6 +133,20 @@ function AppRoutes() {
               element={<ActiveLogsProductDetails />}
             />
             <Route path="/my-purchases" element={<MyPurchases />} />
+            {/* Any legacy purchase-history URL resolves to the ONE central page
+                (Part 9): no second purchase history page exists. */}
+            <Route
+              path="/purchases"
+              element={<Navigate to="/my-purchases" replace />}
+            />
+            <Route
+              path="/purchase-history"
+              element={<Navigate to="/my-purchases" replace />}
+            />
+            <Route
+              path="/my-orders"
+              element={<Navigate to="/my-purchases" replace />}
+            />
           </Route>
         </Route>
         {/* Unknown URLs get a real 404 instead of silently bouncing to "/". */}

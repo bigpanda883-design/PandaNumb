@@ -840,6 +840,179 @@ export async function fetchAdminMarketplacePurchases(options = {}) {
     },
   );
 }
+/* ---- Provider marketplace: accounts + Telegram ---------------------------
+ * The server holds the provider API key and decides every price. The browser
+ * only sends WHAT to buy (service/category id + quantity) and an idempotency
+ * key; it never sends an amount.
+ *
+ *   GET  /api/marketplace/accounts/services       -> { services[], categories[] }
+ *   POST /api/marketplace/accounts/purchase       -> { order, balance, replayed }
+ *   GET  /api/marketplace/accounts/orders         -> { total, items[] }
+ *   GET  /api/marketplace/accounts/orders/:id     -> { order }
+ *   GET  /api/marketplace/telegram/categories     -> { categories[], products[] }
+ *   POST /api/marketplace/telegram/purchase       -> { order, balance, replayed }
+ *   GET  /api/marketplace/telegram/orders         -> { total, items[] }
+ *   GET  /api/marketplace/orders?kind            -> { total, items[] }
+ *   POST /api/marketplace/orders/:id/refresh      -> { order, changed }
+ */
+
+export async function fetchAccountServices({ signal } = {}) {
+  return apiRequest("/api/marketplace/accounts/services", {
+    signal,
+    operation: "load available accounts",
+  });
+}
+
+export async function fetchTelegramCategories({ signal } = {}) {
+  return apiRequest("/api/marketplace/telegram/categories", {
+    signal,
+    operation: "load Telegram products",
+  });
+}
+
+export async function purchaseAccount(
+  { serviceId, quantity, idempotencyKey },
+  { signal } = {},
+) {
+  return apiRequest("/api/marketplace/accounts/purchase", {
+    method: "POST",
+    signal,
+    operation: "purchase this account",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify({ serviceId, quantity, idempotencyKey }),
+  });
+}
+
+export async function purchaseTelegramProduct(
+  { categoryId, quantity, idempotencyKey },
+  { signal } = {},
+) {
+  return apiRequest("/api/marketplace/telegram/purchase", {
+    method: "POST",
+    signal,
+    operation: "purchase this Telegram product",
+    headers: {
+      ...authHeaders(),
+      "Content-Type": "application/json",
+      ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+    },
+    body: JSON.stringify({ categoryId, quantity, idempotencyKey }),
+  });
+}
+
+export async function fetchMyAccountOrders({ limit = 100, offset = 0, signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/accounts/orders${queryString({ limit, offset })}`,
+    { signal, operation: "load your account orders", headers: authHeaders() },
+  );
+}
+
+export async function fetchMyTelegramOrders({ limit = 100, offset = 0, signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/telegram/orders${queryString({ limit, offset })}`,
+    { signal, operation: "load your Telegram orders", headers: authHeaders() },
+  );
+}
+
+/** Every order the user owns, or one family when `kind` is given. */
+export async function fetchMyMarketOrders({ kind, limit = 100, offset = 0, signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/orders${queryString({ kind, limit, offset })}`,
+    { signal, operation: "load your orders", headers: authHeaders() },
+  );
+}
+
+export async function fetchAccountOrder(orderId, { signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/accounts/orders/${encodeURIComponent(orderId)}`,
+    { signal, operation: "load this order", headers: authHeaders() },
+  );
+}
+
+export async function refreshMarketOrder(orderId, { signal } = {}) {
+  return apiRequest(
+    `/api/marketplace/orders/${encodeURIComponent(orderId)}/refresh`,
+    {
+      method: "POST",
+      signal,
+      operation: "refresh this order",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: "{}",
+    },
+  );
+}
+
+/* ---- Admin: provider catalogue + orders --------------------------------- */
+
+export async function fetchAdminProviderServices(options = {}) {
+  return apiRequest("/api/admin/marketplace/provider/services", {
+    signal: options.signal,
+    operation: "load provider account services",
+    headers: authHeaders(),
+  });
+}
+
+export async function fetchAdminProviderTelegram(options = {}) {
+  return apiRequest("/api/admin/marketplace/provider/telegram", {
+    signal: options.signal,
+    operation: "load provider Telegram products",
+    headers: authHeaders(),
+  });
+}
+
+export async function fetchAdminProviderCatalogue(options = {}) {
+  return apiRequest("/api/admin/marketplace/provider/catalogue", {
+    signal: options.signal,
+    operation: "load provider marketplace catalogue",
+    headers: authHeaders(),
+  });
+}
+
+export async function saveAdminProviderProduct({ kind, id, enabled, price, markupPercent }, options = {}) {
+  return apiRequest(
+    `/api/admin/marketplace/provider/products/${encodeURIComponent(kind)}/${encodeURIComponent(id)}`,
+    {
+      method: "PUT",
+      signal: options.signal,
+      operation: "save provider marketplace product",
+      headers: { ...authHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, price, markupPercent }),
+    },
+  );
+}
+
+export async function fetchAdminProviderOrders(options = {}) {
+  return apiRequest(
+    `/api/admin/marketplace/provider/orders${queryString({ kind: options.kind })}`,
+    {
+      signal: options.signal,
+      operation: "load provider order history",
+      headers: authHeaders(),
+    },
+  );
+}
+
+export async function fetchAdminMarketOrders(options = {}) {
+  return apiRequest(
+    `/api/admin/marketplace/orders${queryString({
+      kind: options.kind,
+      status: options.status,
+      search: options.search,
+      limit: options.limit,
+      offset: options.offset,
+    })}`,
+    {
+      signal: options.signal,
+      operation: "load marketplace orders",
+      headers: authHeaders(),
+    },
+  );
+}
+
 /* ---- Admin dashboard analytics ------------------------------------------ */
 
 /**
