@@ -79,16 +79,22 @@ export function missingConfig() {
   }
 
   const mode = effectiveMode();
+  if (
+    isProductionDeployment() &&
+    isTestKey() &&
+    !isIsolatedStaging()
+  ) {
+    missing.push("NEURAPAY_MODE (test key is restricted to isolated staging)");
+  }
+  if (isProductionDeployment() && mode === "test" && !isIsolatedStaging()) {
+    missing.push("NEURAPAY_MODE (test mode is restricted to isolated staging)");
+  }
   if (mode !== "test" && mode !== "live") {
     missing.push("NEURAPAY_MODE (must be test or live)");
   } else if (mode === "test" && !isTestKey()) {
     missing.push("NEURAPAY_SECRET_KEY (test key required)");
   } else if (mode === "live" && isTestKey()) {
-    missing.push("NEURAPAY_SECRET_KEY (a test key cannot run in live mode)");
-  }
-
-  if (isProductionDeployment() && mode === "test" && !isIsolatedStaging()) {
-    missing.push("NEURAPAY_MODE (test mode is restricted to isolated staging)");
+    missing.push("NEURAPAY_SECRET_KEY (a test key cannot be used in live mode)");
   }
 
   return missing;

@@ -30,10 +30,16 @@ function Transactions() {
     return tx.type === activeTab;
   });
 
-  const handleRowClick = (path) => {
+  const handleRowClick = (tx) => {
+    const path = tx?.path;
     if (path) {
-      navigate(path);
+      const safePath = String(path).startsWith("/my-numbers")
+        ? "/my-purchases?tab=numbers"
+        : String(path);
+      navigate(safePath);
+      return;
     }
+    navigate(tx?.type === "purchase" ? "/my-purchases" : "/transactions");
   };
 
   return (
@@ -83,11 +89,11 @@ function Transactions() {
                 className="tx-card-row"
                 role="button"
                 tabIndex={0}
-                onClick={() => handleRowClick(tx.path)}
+                onClick={() => handleRowClick(tx)}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    handleRowClick(tx.path);
+                    handleRowClick(tx);
                   }
                 }}
               >

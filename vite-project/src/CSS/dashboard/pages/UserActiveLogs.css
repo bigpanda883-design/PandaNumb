@@ -2263,3 +2263,355 @@ html[data-theme="dark"] .user-activelogs-page .al-group,
 html[data-theme="dark"] .user-activelogs-page .al-categories {
   scroll-margin-top: 88px;
 }
+
+/* --------------------------------------------------------------------------
+   Provider marketplace sections
+   (Buy Account, Telegram Accounts, My Account Orders, My Telegram Orders,
+   Purchase History - pages/marketplace/ProviderSections.jsx)
+   Uses the same --al-* tokens as the rest of this page; no new design system.
+   -------------------------------------------------------------------------- */
+.user-activelogs-page .al-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px;
+  border: 1px solid var(--al-line);
+  border-radius: var(--al-radius);
+  background: var(--al-surface);
+  box-shadow: var(--al-shadow-sm);
+}
+
+.user-activelogs-page .al-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--al-ink-2);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.user-activelogs-page .al-tab:hover {
+  background: var(--al-surface-2);
+}
+
+.user-activelogs-page .al-tab.active {
+  background: var(--al-blue);
+  color: #fff;
+  box-shadow: 0 6px 16px rgba(11, 107, 255, 0.28);
+}
+
+.user-activelogs-page .al-tab-badge {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 0.72rem;
+  line-height: 20px;
+  text-align: center;
+}
+
+.user-activelogs-page .al-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Provider sections: toolbar note + the stack of market order cards. */
+.user-activelogs-page .al-toolbar-note {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 200px;
+  font-size: 0.85rem;
+  color: var(--al-muted);
+}
+
+.user-activelogs-page .al-purchases-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.user-activelogs-page .al-section-title {
+  margin: 0;
+  font-size: 1.05rem;
+  color: var(--al-ink);
+}
+
+.user-activelogs-page .al-card-hint {
+  margin-top: 6px;
+  color: var(--al-muted);
+  font-size: 0.82rem;
+}
+
+.user-activelogs-page .al-card-lowbalance {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--al-amber);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.user-activelogs-page .al-account-mark,
+.user-activelogs-page .al-product-tone {
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: var(--al-blue-soft);
+  color: var(--al-blue);
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+
+.user-activelogs-page .al-product-tone {
+  width: 44px;
+  height: 44px;
+  font-size: 1.05rem;
+}
+
+.user-activelogs-page .al-product-tone.is-available { background: var(--al-green-soft); color: var(--al-green); }
+.user-activelogs-page .al-product-tone.is-low { background: var(--al-amber-soft); color: var(--al-amber); }
+.user-activelogs-page .al-product-tone.is-out { background: var(--al-red-soft); color: var(--al-red); }
+.user-activelogs-page .al-product-tone.is-disabled { background: var(--al-grey-soft); color: var(--al-muted); }
+
+/* quantity */
+.user-activelogs-page .al-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--al-line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.user-activelogs-page .al-qty button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: var(--al-surface-2);
+  color: var(--al-ink);
+  cursor: pointer;
+}
+
+.user-activelogs-page .al-qty button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.user-activelogs-page .al-qty input {
+  width: 52px;
+  height: 34px;
+  border: 0;
+  text-align: center;
+  font-weight: 700;
+  color: var(--al-ink);
+  background: transparent;
+  -moz-appearance: textfield;
+}
+
+.user-activelogs-page .al-qty input::-webkit-outer-spin-button,
+.user-activelogs-page .al-qty input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* confirmation dialog */
+.user-activelogs-page .al-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(9, 17, 31, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.user-activelogs-page .al-confirm-card {
+  width: min(440px, 100%);
+  border: 1px solid var(--al-line);
+  border-radius: var(--al-radius);
+  background: var(--al-surface);
+  box-shadow: var(--al-shadow);
+  overflow: hidden;
+}
+
+.user-activelogs-page .al-confirm-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--al-line);
+}
+
+.user-activelogs-page .al-confirm-head small {
+  color: var(--al-muted);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.user-activelogs-page .al-confirm-head h3 {
+  margin: 4px 0 0;
+  font-size: 1.02rem;
+  line-height: 1.35;
+  color: var(--al-ink);
+}
+
+.user-activelogs-page .al-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px 20px;
+}
+
+.user-activelogs-page .al-confirm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+  color: var(--al-ink-2);
+}
+
+.user-activelogs-page .al-confirm-row.is-total {
+  padding-top: 12px;
+  border-top: 1px dashed var(--al-line);
+  color: var(--al-ink);
+}
+
+.user-activelogs-page .al-confirm-row.is-total strong {
+  font-size: 1.2rem;
+  color: var(--al-blue);
+}
+
+.user-activelogs-page .al-confirm-note {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--al-muted);
+  font-size: 0.78rem;
+}
+
+.user-activelogs-page .al-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--al-line);
+  background: var(--al-surface-2);
+}
+
+/* delivered credentials */
+.user-activelogs-page .al-delivery-block {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 0 0;
+  border-top: 1px dashed var(--al-line);
+}
+
+.user-activelogs-page .al-delivery-field small {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--al-muted);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.user-activelogs-page .al-delivery-field > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-activelogs-page .al-delivery-field code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--al-line);
+  border-radius: 9px;
+  background: var(--al-surface-2);
+  color: var(--al-ink);
+  font-size: 0.82rem;
+  word-break: break-all;
+}
+
+.user-activelogs-page .al-delivery-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--al-muted);
+  font-size: 0.78rem;
+}
+
+.user-activelogs-page .al-order-details {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 18px 18px;
+}
+
+.user-activelogs-page .al-order-processing,
+.user-activelogs-page .al-order-failed {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+}
+
+.user-activelogs-page .al-order-processing {
+  background: var(--al-amber-soft);
+  color: var(--al-amber);
+}
+
+.user-activelogs-page .al-order-failed {
+  background: var(--al-red-soft);
+  color: var(--al-red);
+}
+
+html[data-theme="dark"] .user-activelogs-page .al-tabs,
+html[data-theme="dark"] .user-activelogs-page .al-confirm-card {
+  background: #0f1a2c;
+  border-color: #1c2942;
+}
+
+html[data-theme="dark"] .user-activelogs-page .al-confirm-actions {
+  background: #0b1424;
+  border-color: #1c2942;
+}
+
+html[data-theme="dark"] .user-activelogs-page .al-section-title,
+html[data-theme="dark"] .user-activelogs-page .al-confirm-head h3,
+html[data-theme="dark"] .user-activelogs-page .al-account-mark,
+html[data-theme="dark"] .user-activelogs-page .al-delivery-field code {
+  color: #eef3fb;
+}
+
+html[data-theme="dark"] .user-activelogs-page .al-delivery-field code,
+html[data-theme="dark"] .user-activelogs-page .al-qty,
+html[data-theme="dark"] .user-activelogs-page .al-qty button {
+  background: #0b1424;
+  border-color: #1c2942;
+}
+
+html[data-theme="dark"] .user-activelogs-page .al-qty input {
+  color: #eef3fb;
+}

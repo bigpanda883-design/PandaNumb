@@ -177,6 +177,21 @@ import {
   updateProduct,
 } from "./marketplace.js";
 import { assertMarketplaceKeysConfigured } from "./marketplaceSecrets.js";
+// Yankee Verify account / Telegram marketplace (provider-backed products).
+import { ProviderError, isProviderConfigured } from "./yankeeMarket.js";
+import {
+  getOrderForUser,
+  listAccountCatalogue,
+  listAdminProviderCatalogue,
+  listAllOrdersForAdmin,
+  listOrdersForUser,
+  listProviderOrdersForAdmin,
+  listTelegramCatalogue,
+  purchaseAccounts,
+  purchaseTelegram,
+  refreshOrder,
+  saveAdminProviderProduct,
+} from "./yankeeMarketOrders.js";
 import {
   addStockWithLog,
   applyProductExtras,
@@ -3230,6 +3245,348 @@ app.delete(
   },
 );
 
+/* ---- Provider marketplace: Yankee Verify accounts + Telegram --------------
+ *
+ * These routes are the ONLY path from the browser to the provider. The provider
+ * API key stays on the server; every call is authenticated, validated and
+ * owner-scoped, and the charge is always recomputed from the live provider price.
+ *
+ *   Customer:
+ *   GET  /api/marketplace/accounts/services               -> { services[], categories[] }
+ *   POST /api/marketplace/accounts/purchase               -> { order, balance, replayed }
+ *   GET  /api/marketplace/accounts/orders                 -> { total, items[] }
+ *   GET  /api/marketplace/accounts/orders/:id             -> { order }
+ *   GET  /api/marketplace/telegram/categories             -> { categories[], products[] }
+ *   POST /api/marketplace/telegram/purchase               -> { order, balance, replayed }
+ *   GET  /api/marketplace/telegram/orders                 -> { total, items[] }
+ *   GET  /api/marketplace/orders/:id                      -> { order }   (either family)
+ *   POST /api/marketplace/orders/:id/refresh              -> { order, changed }
+ *
+ *   Admin:
+ *   GET  /api/admin/marketplace/provider/services         -> { services[], categories[] }
+ *   GET  /api/admin/marketplace/provider/telegram         -> { categories[], products[] }
+ *   GET  /api/admin/marketplace/provider/orders           -> { orders[] } (provider-wide)
+ *   GET  /api/admin/marketplace/orders                    -> { items[], summary }
+ */
+
+/** Map a ProviderError (a business outcome) to the API's error shape. */
+function failProvider(res, error) {
+  if (error instanceof ProviderError) {
+    if (error.status >= 500) {
+      console.error(`[provider] ${error.code}: ${error.message}`);
+    }
+    return fail(res, error.status, error.code, error.message);
+  }
+  console.error("[provider]", error?.message || error);
+  return fail(
+    res,
+    500,
+    "MARKETPLACE_ERROR",
+    "The marketplace could not complete this request.",
+  );
+}
+
+/** The buyer's idempotency key, from the header or the body, like purchases. */
+function purchaseKey(req) {
+  const headerKey = String(req.headers["idempotency-key"] || "").trim();
+  const bodyKey = String(req.body?.idempotencyKey || "").trim();
+  return headerKey || bodyKey || crypto.randomUUID();
+}
+
+app.get("/api/marketplace/provider/status", (_req, res) => {
+  return res.json({ configured: isProviderConfigured() });
+});
+
+/**
+ * Live account catalogue (provider products with their Panda Number selling
+ * price). Answers { text } when the provider returns a non-JSON body - that is
+ * a provider failure, not an empty catalogue, so it is reported as such.
+ */
+app.get("/api/marketplace/accounts/services", async (req, res) => {
+  try {
+    const payload = await listAccountCatalogue();
+    if (!Array.isArray(payload?.services)) {
+      return fail(
+        res,
+        502,
+        "PROVIDER_ERROR",
+        "The provider returned an unreadable response. Please try again.",
+      );
+    }
+    return res.json(payload);
+  } catch (error) {
+    return failProvider(res, error);
+  }
+});
+
+app.get("/api/marketplace/telegram/categories", async (req, res) => {
+  try {
+    const payload = await listTelegramCatalogue();
+    if (!Array.isArray(payload?.categories)) {
+      return fail(
+        res,
+        502,
+        "PROVIDER_ERROR",
+        "The provider returned an unreadable response. Please try again.",
+      );
+    }
+    return res.json(payload);
+  } catch (error) {
+    return failProvider(res, error);
+  }
+});
+
+/** Buy accounts. The service id and quantity come from the browser; the price
+ * never does - it is re-read from the provider before the wallet is debited. */
+app.post("/api/marketplace/accounts/purchase", authMiddleware, async (req, res) => {
+  const serviceId = String(req.body?.serviceId ?? req.body?.service ?? "").trim();
+  if (!serviceId) {
+    return fail(res, 400, "INVALID_INPUT", "Choose a service to purchase.");
+  }
+  try {
+    const result = await purchaseAccounts({
+      userId: req.user.id,
+      serviceId,
+      quantity: req.body?.quantity,
+      idempotencyKey: purchaseKey(req),
+    });
+    if (!result.replayed) {
+      recordCustomerActivity(req, req.user, {
+        action: "purchase.account",
+        actionLabel: "Account purchased",
+        targetType: "order",
+        targetId: result.order.id,
+        targetLabel: result.order.productName,
+        detail: `${result.order.quantity} x ${result.order.productName} for ₦${result.order.amount} (ref ${result.order.reference}).`,
+      });
+    }
+    return res.status(result.replayed ? 200 : 201).json(result);
+  } catch (error) {
+    return failProvider(res, error);
+  }
+});
+
+/** Buy a Telegram product (number or wholesale/open account). */
+app.post("/api/marketplace/telegram/purchase", authMiddleware, async (req, res) => {
+  const categoryId = String(
+    req.body?.categoryId ?? req.body?.category_id ?? "",
+  ).trim();
+  if (!categoryId) {
+    return fail(res, 400, "INVALID_INPUT", "Choose a Telegram product to purchase.");
+  }
+  try {
+    const result = await purchaseTelegram({
+      userId: req.user.id,
+      categoryId,
+      quantity: req.body?.quantity ?? req.body?.qty,
+      idempotencyKey: purchaseKey(req),
+    });
+    if (!result.replayed) {
+      recordCustomerActivity(req, req.user, {
+        action: "purchase.telegram",
+        actionLabel: "Telegram product purchased",
+        targetType: "order",
+        targetId: result.order.id,
+        targetLabel: result.order.productName,
+        detail: `${result.order.productGroup} · ${result.order.quantity} for ₦${result.order.amount} (ref ${result.order.reference}).`,
+      });
+    }
+    return res.status(result.replayed ? 200 : 201).json(result);
+  } catch (error) {
+    return failProvider(res, error);
+  }
+});
+
+/** The signed-in user's own orders. Scoped by user id on the server. */
+app.get("/api/marketplace/accounts/orders", authMiddleware, (req, res) => {
+  const { limit, offset } = pagination(req, 100);
+  return res.json(
+    listOrdersForUser(req.user.id, { kind: "account", limit, offset }),
+  );
+});
+
+app.get("/api/marketplace/telegram/orders", authMiddleware, (req, res) => {
+  const { limit, offset } = pagination(req, 100);
+  return res.json(
+    listOrdersForUser(req.user.id, { kind: "telegram", limit, offset }),
+  );
+});
+
+/** Every order this user owns, both families (Purchase History). */
+app.get("/api/marketplace/orders", authMiddleware, (req, res) => {
+  const { limit, offset } = pagination(req, 100);
+  return res.json(
+    listOrdersForUser(req.user.id, {
+      kind: String(req.query.kind || ""),
+      limit,
+      offset,
+    }),
+  );
+});
+
+app.get(
+  "/api/marketplace/accounts/orders/:id",
+  authMiddleware,
+  (req, res) => {
+    try {
+      return res.json({ order: getOrderForUser(req.user.id, String(req.params.id)) });
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+app.get("/api/marketplace/orders/:id", authMiddleware, (req, res) => {
+  try {
+    return res.json({ order: getOrderForUser(req.user.id, String(req.params.id)) });
+  } catch (error) {
+    return failProvider(res, error);
+  }
+});
+
+/** Refresh one owned order with the provider. Never purchases again. */
+app.post(
+  "/api/marketplace/orders/:id/refresh",
+  authMiddleware,
+  async (req, res) => {
+    try {
+      const result = await refreshOrder({
+        userId: req.user.id,
+        orderId: String(req.params.id),
+      });
+      return res.json(result);
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+/* ---- Admin: provider catalogue + orders --------------------------------- */
+
+app.get(
+  "/api/admin/marketplace/provider/services",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      return res.json(await listAccountCatalogue());
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+app.get(
+  "/api/admin/marketplace/provider/telegram",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      return res.json(await listTelegramCatalogue({ includeDisabled: true }));
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+/**
+ * One product inventory for the admin Marketplace Products screen: the live
+ * Yankee Verify catalogue with provider price, Panda Number selling price,
+ * markup and on/off state for every product. Disabled products are included so
+ * the admin can switch them back on.
+ */
+app.get(
+  "/api/admin/marketplace/provider/catalogue",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      return res.json(await listAdminProviderCatalogue());
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+/**
+ * Save the Panda Number selling price / visibility of ONE provider product.
+ * The provider price is read live and never written; the price is validated here
+ * and enforced again in purchaseAccounts/purchaseTelegram.
+ */
+app.put(
+  "/api/admin/marketplace/provider/products/:kind/:id",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    const kind = String(req.params.kind || "").trim().toLowerCase();
+    if (kind !== "account" && kind !== "telegram") {
+      return fail(res, 400, "INVALID_INPUT", "Unknown product family.");
+    }
+    try {
+      const result = await saveAdminProviderProduct({
+        kind,
+        providerId: String(req.params.id || ""),
+        enabled: req.body?.enabled,
+        markupPercent: req.body?.markupPercent,
+        price: req.body?.price,
+        updatedBy: req.user.email || req.user.name || req.user.id,
+      });
+      recordAdminActivity(req, req.user, {
+        action: "marketplace.provider.price",
+        actionLabel: "Updated provider product",
+        targetType: "provider_product",
+        targetId: `${kind}:${result.product.id}`,
+        targetLabel: result.product.name || result.product.label,
+        detail: `Provider price ₦${Number(
+          result.product.providerPrice || 0,
+        ).toLocaleString()} · selling price ₦${Number(
+          result.product.price || 0,
+        ).toLocaleString()} · ${result.product.enabled ? "enabled" : "disabled"}.`,
+      });
+      return res.json(result);
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+/** The provider's OWN account history (all customers). Admin only. */
+app.get(
+  "/api/admin/marketplace/provider/orders",
+  authMiddleware,
+  adminMiddleware,
+  async (req, res) => {
+    try {
+      return res.json({
+        orders: await listProviderOrdersForAdmin({
+          kind: String(req.query.kind || ""),
+        }),
+      });
+    } catch (error) {
+      return failProvider(res, error);
+    }
+  },
+);
+
+/** Every Panda Number customer order placed through the provider. */
+app.get(
+  "/api/admin/marketplace/orders",
+  authMiddleware,
+  adminMiddleware,
+  (req, res) => {
+    const { limit, offset } = pagination(req);
+    return res.json(
+      listAllOrdersForAdmin({
+        kind: String(req.query.kind || ""),
+        status: String(req.query.status || ""),
+        search: querySearch(req),
+        limit,
+        offset,
+      }),
+    );
+  },
+);
+
 /* ---- Admin: publish / status / inventory history ------------------------ */
 
 app.post(
@@ -3925,7 +4282,8 @@ function recordPurchase({
     title: `${displayService} number ${allocation.phone}`,
     amount: -chargePrice,
     status: "SUCCESSFUL",
-    path: "/my-numbers",
+    // My Numbers is no longer a page: OTP numbers live in My Purchases now.
+    path: "/my-purchases?tab=numbers",
     reference: allocation.activationId,
     date: purchasedNumber.dateStr,
     createdAt: now.getTime(),

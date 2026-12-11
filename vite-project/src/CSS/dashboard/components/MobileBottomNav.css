@@ -145,11 +145,24 @@
     font-size: 10px;
     font-weight: 500;
     line-height: 12px;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     text-align: center;
     white-space: nowrap;
     text-overflow: ellipsis;
     transition: color 0.2s ease-in-out;
+  }
+
+  /* "My Purchases" is the longest label - tighten it just enough to keep all
+     five tabs on one line on a 360px phone instead of eliding to "My Pur…". */
+  .mobile-nav-label {
+    padding: 0 1px;
+    font-size: 9.5px;
+  }
+
+  @media (min-width: 375px) {
+    .mobile-nav-label {
+      font-size: 10px;
+    }
   }
 
   /* Active tab: filled pill + blue icon + blue, bolder label. */

@@ -23,7 +23,7 @@
 
 /* Six inventory cards read better in one row of three on a wide screen. */
 .admin-activelogs-page .alt-stat-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .admin-activelogs-page .admin-panel {
@@ -101,13 +101,14 @@
 /* ------------------------------------------------------------ product cards */
 .admin-activelogs-page .alt-product-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 14px;
 }
 
 .admin-activelogs-page .alt-product-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   overflow: hidden;
   border: 1px solid var(--alt-border);
   border-radius: var(--alt-radius);
@@ -124,64 +125,74 @@
   box-shadow: var(--admin-shadow-hover, 0 10px 24px rgba(28, 44, 78, 0.08));
 }
 
-.admin-activelogs-page .alt-product-media {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 116px;
-  background: linear-gradient(135deg, #eef4ff, #f7f9ff);
-  border-bottom: 1px solid var(--alt-border);
+.admin-activelogs-page .alt-product-card.is-disabled {
+  background: var(--alt-surface-2);
 }
 
-.admin-activelogs-page .alt-product-media img {
+.admin-activelogs-page .alt-product-card.is-disabled .alt-product-thumb,
+.admin-activelogs-page .alt-product-card.is-disabled .alt-product-desc {
+  opacity: 0.7;
+}
+
+/* Header: thumbnail + name, with the availability tag pinned right. This is a
+   normal flow row - the old absolutely-positioned badge sat on top of the
+   broken-unit warning on narrow cards. */
+.admin-activelogs-page .alt-product-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 13px 0;
+}
+
+.admin-activelogs-page .alt-product-thumb {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--alt-border);
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eef4ff, #f7f9ff);
+}
+
+.admin-activelogs-page .alt-product-thumb img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
+/* An image URL that fails to load must not leave a blank square: hide the
+   broken <img> so the fallback icon underneath is what the operator sees. */
+.admin-activelogs-page .alt-product-thumb img[data-broken="true"] {
+  display: none;
+}
+
 .admin-activelogs-page .alt-product-fallback {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 12px;
-  background: var(--alt-surface);
+  width: 100%;
+  height: 100%;
   color: var(--alt-blue);
-  box-shadow: 0 4px 12px rgba(23, 103, 255, 0.12);
 }
 
 .admin-activelogs-page .alt-product-fallback svg {
-  width: 21px;
-  height: 21px;
+  width: 20px;
+  height: 20px;
 }
 
-.admin-activelogs-page .alt-product-media .admin-status-tag {
-  position: absolute;
-  top: 9px;
-  left: 9px;
+.admin-activelogs-page .alt-product-identity {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
-.admin-activelogs-page .alt-product-warning {
-  position: absolute;
-  top: 9px;
-  right: 9px;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(239, 63, 103, 0.14);
-  color: var(--admin-red-ink, #b83232);
-  font-size: 9px;
-  font-weight: 800;
-}
-
-.admin-activelogs-page .alt-product-body {
-  flex: 1;
-  padding: 12px 13px;
+.admin-activelogs-page .alt-product-card-head .admin-status-tag {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .admin-activelogs-page .alt-product-cat {
+  display: block;
   color: var(--alt-blue);
   font-size: 9px;
   font-weight: 800;
@@ -189,62 +200,145 @@
   text-transform: uppercase;
 }
 
-.admin-activelogs-page .alt-product-body h3 {
-  margin: 4px 0 5px;
+.admin-activelogs-page .alt-product-identity h3 {
+  margin: 3px 0 0;
+  overflow: hidden;
   color: var(--alt-ink);
   font-size: 13px;
   line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.admin-activelogs-page .alt-product-body p {
+/* Description is clamped to a fixed number of lines so every card in a row
+   lines up, whatever the seller typed. */
+.admin-activelogs-page .alt-product-desc {
   display: -webkit-box;
-  margin: 0 0 10px;
+  margin: 10px 13px 0;
   overflow: hidden;
   color: var(--alt-muted);
-  font-size: 10px;
+  font-size: 10.5px;
   line-height: 1.5;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  min-height: 2.9em;
+}
+
+.admin-activelogs-page .alt-product-price-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 11px 13px 0;
+}
+
+.admin-activelogs-page .alt-product-price {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.admin-activelogs-page .alt-product-price strong {
+  color: var(--alt-ink);
+  font-size: 17px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-activelogs-page .alt-product-price s {
+  color: var(--alt-muted);
+  font-size: 10px;
+}
+
+.admin-activelogs-page .alt-product-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--admin-amber-tone, #fff4df);
+  color: var(--admin-amber-ink, #a66508);
+  font-size: 9px;
+  font-weight: 800;
 }
 
 .admin-activelogs-page .alt-product-stats {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px 10px;
-  margin: 0;
-  padding-top: 10px;
-  border-top: 1px dashed var(--alt-border);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 13px 0;
 }
 
-.admin-activelogs-page .alt-product-stats div {
+.admin-activelogs-page .alt-stat-box {
   min-width: 0;
+  padding: 8px 9px;
+  border: 1px solid var(--alt-border);
+  border-radius: 9px;
+  background: var(--alt-surface-2);
 }
 
-.admin-activelogs-page .alt-product-stats dt {
+.admin-activelogs-page .alt-stat-box dt {
   color: var(--alt-muted);
-  font-size: 9px;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
 }
 
-.admin-activelogs-page .alt-product-stats dd {
-  margin: 1px 0 0;
+.admin-activelogs-page .alt-stat-box dd {
+  margin: 2px 0 0;
+  overflow: hidden;
   color: var(--alt-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-activelogs-page .alt-stat-box dd.is-low {
+  color: var(--admin-amber-ink, #a66508);
+}
+
+.admin-activelogs-page .alt-stat-box dd.is-out {
+  color: var(--admin-red-ink, #b83232);
+}
+
+.admin-activelogs-page .alt-product-broken {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 10px 13px 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: var(--admin-red-tone, #ffebeb);
+  color: var(--admin-red-ink, #b83232);
+  font-size: 9.5px;
+  font-weight: 600;
 }
 
 .admin-activelogs-page .alt-product-actions {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  margin-top: 13px;
   padding: 10px 13px;
   border-top: 1px solid var(--alt-border);
   background: var(--alt-surface-2);
 }
 
-.admin-activelogs-page .alt-product-actions .admin-link-button {
+.admin-activelogs-page .alt-product-actions .admin-ghost-button {
+  flex: 1 1 0;
+  justify-content: center;
+  min-width: 0;
   gap: 4px;
+  font-size: 10px;
+}
+
+.admin-activelogs-page .alt-product-actions .admin-link-button {
+  flex: 0 0 auto;
+  gap: 4px;
+  font-size: 10px;
 }
 
 /* ------------------------------------------------------------------ form */
@@ -400,15 +494,19 @@
   .admin-activelogs-page .alt-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .admin-activelogs-page .alt-product-actions {
+    flex-wrap: wrap;
+  }
+
+  .admin-activelogs-page .alt-product-actions .admin-ghost-button {
+    flex: 1 1 40%;
+  }
 }
 
 /* --------------------------------------------------------------- dark mode */
-html[data-theme="dark"] .admin-activelogs-page .alt-product-media {
+html[data-theme="dark"] .admin-activelogs-page .alt-product-thumb {
   background: linear-gradient(135deg, #14203a, #111a2c);
-}
-
-html[data-theme="dark"] .admin-activelogs-page .alt-product-fallback {
-  background: var(--admin-surface-2, #17233a);
 }
 
 html[data-theme="dark"] .admin-activelogs-page .alt-product-actions {
@@ -417,4 +515,84 @@ html[data-theme="dark"] .admin-activelogs-page .alt-product-actions {
 
 html[data-theme="dark"] .admin-activelogs-page .alt-image-drop {
   background: var(--admin-surface-2, #17233a);
+}
+
+/* --------------------------------------------------------------------------
+   Provider marketplace (AdminProviderMarketplace.jsx)
+   Sits below the local product management inside the same page. Same --alt-*
+   tokens, so light/dark need no extra colours.
+   -------------------------------------------------------------------------- */
+.admin-activelogs-page .admin-provider-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.admin-activelogs-page .alt-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px 0;
+  border-bottom: 1px solid var(--alt-border);
+}
+
+.admin-activelogs-page .alt-tab {
+  padding: 9px 14px;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
+  color: var(--alt-ink-2);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-activelogs-page .alt-tab:hover {
+  background: var(--alt-surface-2);
+}
+
+.admin-activelogs-page .alt-tab.is-active {
+  background: var(--alt-surface-2);
+  border-color: var(--alt-border);
+  color: var(--alt-blue);
+}
+
+.admin-activelogs-page .admin-provider-block .admin-panel {
+  padding-top: 0;
+}
+
+.admin-activelogs-page .admin-provider-block .admin-panel > .admin-panel-head:first-child {
+  padding-top: 16px;
+}
+
+.admin-activelogs-page .admin-provider-block .admin-table {
+  margin-bottom: 8px;
+}
+
+.admin-activelogs-page .admin-provider-block td code {
+  font-size: 0.78rem;
+  color: var(--alt-ink-2);
+  word-break: break-all;
+}
+
+.admin-activelogs-page .alt-raw summary {
+  cursor: pointer;
+  color: var(--alt-blue);
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+
+.admin-activelogs-page .alt-raw pre {
+  max-width: 380px;
+  max-height: 220px;
+  overflow: auto;
+  margin: 8px 0 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--alt-surface-2);
+  border: 1px solid var(--alt-border);
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
